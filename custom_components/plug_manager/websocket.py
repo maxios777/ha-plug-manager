@@ -25,8 +25,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_list,
         ws_subscribe,
         ws_configure,
-        ws_rename,
-        ws_area,
+        ws_claims,
         ws_schedule,
         ws_switch,
         ws_option,
@@ -39,7 +38,7 @@ def _manager(
 ) -> PlugManager | None:
     manager: PlugManager | None = hass.data.get(DOMAIN)
     if manager is None:
-        connection.send_error(msg["id"], "not_loaded", "Plug Manager is not set up")
+        connection.send_error(msg["id"], "not_loaded", "not_loaded")
     return manager
 
 
@@ -51,11 +50,11 @@ def _checked_manager(
     if manager is None:
         return None
     if not manager.is_plug(msg["plug_id"]):
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown plug")
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "plug_not_found")
         return None
     if not manager.can_control(msg["plug_id"], connection.user.is_admin):
         connection.send_error(
-            msg["id"], websocket_api.ERR_UNAUTHORIZED, "This plug is not shared or is locked"
+            msg["id"], websocket_api.ERR_UNAUTHORIZED, "plug_not_allowed"
         )
         return None
     return manager
@@ -108,7 +107,7 @@ def ws_configure(
     if (manager := _manager(hass, connection, msg)) is None:
         return
     if not manager.is_plug(msg["plug_id"]):
-        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "Unknown plug")
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "plug_not_found")
         return
     changes = {
         key: msg[key] for key in ("visible", "locked", "guard", "known") if key in msg
@@ -119,51 +118,23 @@ def ws_configure(
 
 @websocket_api.websocket_command(
     {
-        vol.Required("type"): "plug_manager/rename",
-        vol.Required("plug_id"): str,
-        vol.Required("name"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Required("type"): "plug_manager/claims",
+        vol.Required("card_id"): vol.All(str, vol.Length(min=1, max=64)),
+        vol.Required("claims"): {str: vol.In(["locked", "guard"])},
     }
 )
+@websocket_api.require_admin
 @callback
-def ws_rename(
+def ws_claims(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Change the displayed name of a plug (never its entity ID)."""
-    if (manager := _checked_manager(hass, connection, msg)) is None:
+    """Set which plugs one card locks or protects (admins only)."""
+    if (manager := _manager(hass, connection, msg)) is None:
         return
-    try:
-        manager.async_rename(msg["plug_id"], msg["name"])
-    except ValueError as err:
-        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
-        return
-    except HomeAssistantError as err:
-        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
-        return
-    connection.send_result(msg["id"])
-
-
-@websocket_api.websocket_command(
-    {
-        vol.Required("type"): "plug_manager/area",
-        vol.Required("plug_id"): str,
-        vol.Required("area_id"): vol.Any(str, None),
+    claims = {
+        plug_id: kind for plug_id, kind in msg["claims"].items() if manager.is_plug(plug_id)
     }
-)
-@callback
-def ws_area(
-    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
-) -> None:
-    """Move a plug to another room (never changes entity or device IDs)."""
-    if (manager := _checked_manager(hass, connection, msg)) is None:
-        return
-    try:
-        manager.async_set_area(msg["plug_id"], msg["area_id"] or None)
-    except ValueError as err:
-        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
-        return
-    except HomeAssistantError as err:
-        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
-        return
+    manager.async_set_claims(msg["card_id"], claims)
     connection.send_result(msg["id"])
 
 

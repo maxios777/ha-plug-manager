@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Plug Manager",
-        "description": "Set up Plug Manager. Afterwards add the \"Plug Manager\" card to a dashboard and open its settings with the gear icon."
+        "description": "Set up Plug Manager. Afterwards add the \"Plug Manager\" card to a dashboard and pick the plugs in the card editor."
       }
     },
     "abort": {

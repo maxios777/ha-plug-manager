@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 
 from aiohttp import web
@@ -12,10 +14,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from . import websocket
-from .const import CARD_FILE, CARD_URL, DATA_FRONTEND, DATA_WEBSOCKET, DOMAIN, VERSION
+from .const import CARD_FILE, CARD_URL, DATA_FRONTEND, DATA_WEBSOCKET, DOMAIN, LANG_URL, VERSION
 from .manager import PlugManager
 
 CARD_PATH = Path(__file__).parent / "frontend" / CARD_FILE
+LANG_DIR = Path(__file__).parent / "translations"
+_LANG_FILE = re.compile(r"^[a-z]{2,8}\.json$")
 
 
 class PlugManagerCardView(HomeAssistantView):
@@ -36,6 +40,33 @@ class PlugManagerCardView(HomeAssistantView):
         response = web.FileResponse(CARD_PATH)
         response.headers["Cache-Control"] = "no-cache"
         return response
+
+
+def _read_card_texts(path: Path) -> dict[str, str]:
+    """Return the "common" section (the card texts) of a translations file."""
+    with path.open(encoding="utf-8") as file:
+        texts = json.load(file).get("common")
+    return texts if isinstance(texts, dict) else {}
+
+
+class PlugManagerLangView(HomeAssistantView):
+    """Serve the card texts: the "common" section of translations/<code>.json."""
+
+    url = LANG_URL
+    name = "plug_manager:lang"
+    requires_auth = False  # same as the card file
+
+    async def get(self, request: web.Request, filename: str) -> web.StreamResponse:
+        """Return the card texts of one language, or 404 if there is none."""
+        path = LANG_DIR / filename
+        if not _LANG_FILE.match(filename) or not path.is_file():
+            raise web.HTTPNotFound()
+        hass = request.app["hass"]
+        try:
+            texts = await hass.async_add_executor_job(_read_card_texts, path)
+        except (OSError, ValueError):
+            raise web.HTTPNotFound() from None
+        return web.json_response({"common": texts}, headers={"Cache-Control": "no-cache"})
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
@@ -66,5 +97,6 @@ def _register_frontend(hass: HomeAssistant) -> None:
     if hass.data.get(DATA_FRONTEND):
         return
     hass.http.register_view(PlugManagerCardView())
+    hass.http.register_view(PlugManagerLangView())
     add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
     hass.data[DATA_FRONTEND] = True

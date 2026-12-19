@@ -8,243 +8,39 @@
 (() => {
   const CARD_VERSION = "0.5.2";
   const CARD_TAG = "plug-manager-card";
+  const EDITOR_TAG = "plug-manager-card-editor";
   if (customElements.get(CARD_TAG)) return;
 
   // ------------------------------------------------------------------
   // Translations
   // ------------------------------------------------------------------
-  const I18N = {
-    en: {
-      title: "Plugs",
-      manage_title: "Manage plugs",
-      summary_on: "{on} of {total} on",
-      admin_summary: "{visible} shared · {locked} locked",
-      admin_only: "Only admins see this view. Choose which plugs everyone can see and which are locked.",
-      open_settings: "Manage plugs",
-      done: "Done",
-      new_found: "New plugs",
-      share: "Show to everyone",
-      keep_hidden: "Add hidden",
-      keep_all_hidden: "Add all hidden",
-      all_plugs: "All plugs",
-      col_visible: "Visible",
-      col_locked: "Locked",
-      guard: "Protection: switch back on immediately if it turns off",
-      admin_hint: "Pair new plugs in Home Assistant as usual (Zigbee, Matter, …). They then show up here under “New plugs”.",
-      on: "On",
-      off: "Off",
-      unavailable: "Not reachable",
-      locked: "Locked",
-      turn_on: "Turn {name} on",
-      turn_off: "Turn {name} off",
-      locked_info: "This plug is locked. It can't be switched or scheduled here.",
-      name: "Name",
-      rename: "Rename",
-      new_name: "New name",
-      save: "Save",
-      cancel: "Cancel",
-      rename_hint: "Only the displayed name changes. Automations and scripts keep working.",
-      schedule: "Timer",
-      schedule_active: "Timer active",
-      no_times: "No times set yet.",
-      slot_on: "On",
-      slot_off: "Off",
-      kind: "Switches",
-      kind_time: "Time",
-      kind_sunrise: "Sunrise",
-      kind_sunset: "Sunset",
-      kind_none: "Never",
-      offset: "Earlier or later",
-      offset_exact: "exactly",
-      offset_min: "{sign}{n} min",
-      offset_h: "{sign}{n} h",
-      sun_today: "Today: {times}",
-      sun_on: "on {time}",
-      sun_off: "off {time}",
-      next_day: "(next day)",
-      sun_skip: "Doesn't switch today: the off time comes before the on time.",
-      delete_time: "Delete this time",
-      add_time: "Add time",
-      weekdays: "Weekdays",
-      days: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
-      period: "Only during a period (e.g. Christmas)",
-      from: "From",
-      to: "To",
-      saving: "Saving…",
-      saved: "Saved",
-      incomplete: "Not saved yet: please fill in all times and dates.",
-      save_error: "Could not save: {msg}",
-      next_on: "on {when}",
-      next_off: "off {when}",
-      at_time: "at {time}",
-      tomorrow_at: "tomorrow at {time}",
-      day_at: "{day} at {time}",
-      values: "Consumption & values",
-      tap_hint: "Tap a value to see its history.",
-      power: "Power",
-      energy: "Total",
-      voltage: "Voltage",
-      current: "Current",
-      temperature: "Temperature",
-      history_of: "History: {label}",
-      consumption: "Consumption",
-      range_24h: "24 h",
-      range_30d: "30 days",
-      time_range: "Time range",
-      max: "Max",
-      avg: "Ø",
-      min: "Min",
-      sum: "Total",
-      since_24h: "24 h ago",
-      since_30d: "30 days ago",
-      now: "now",
-      no_history: "No history for this value yet.",
-      loading: "Loading…",
-      settings: "Settings",
-      restore: "After a power failure",
-      restore_off: "Off",
-      restore_on: "On",
-      restore_previous: "As before",
-      led: "LED on the plug",
-      empty: "No plugs are shared yet.",
-      empty_admin: "Use the gear icon to choose which plugs everyone can see.",
-      not_loaded: "The Plug Manager integration is not set up. Add it under Settings → Devices & services.",
-      footer: "Tap a plug for its name, times and consumption. Only what the plug supports is shown.",
-      error: "Error: {msg}",
-      cost_entity: "Costs per hour with the electricity price from the Energy dashboard.",
-      cost_estimate: "Estimated costs with the current electricity price (the price sensor has no long-term statistics).",
-      cost_fixed: "Costs with the fixed electricity price from the Energy dashboard.",
-      cost_card: "Costs with the price set in the card.",
-      cost_30d: "≈ {cost} in 30 days",
-      room: "Room",
-      no_room: "No room",
-      other_rooms: "Other rooms",
-      room_strip_hint: "The room applies to the whole power strip.",
-      cfg_title: "Title",
-      cfg_area: "Only plugs in this area",
-      cfg_area_help: "Empty: all shared plugs. Settings (gear) always show all plugs.",
-      cfg_price: "Electricity price per kWh",
-      cfg_price_help: "Empty: from the Energy dashboard settings. 0 hides costs.",
-      cfg_currency: "Currency",
-      catch_up_on: "switches on once reachable",
-      catch_up_off: "switches off once reachable",
-    },
-    de: {
-      title: "Steckdosen",
-      manage_title: "Steckdosen verwalten",
-      summary_on: "{on} von {total} an",
-      admin_summary: "{visible} für alle sichtbar · {locked} gesperrt",
-      admin_only: "Diesen Teil sehen nur Admins. Hier legst du fest, welche Steckdosen alle sehen und welche gesperrt sind.",
-      open_settings: "Steckdosen verwalten",
-      done: "Fertig",
-      new_found: "Neu gefunden",
-      share: "Für alle freigeben",
-      keep_hidden: "Nur übernehmen",
-      keep_all_hidden: "Alle übernehmen (ausgeblendet)",
-      all_plugs: "Alle Steckdosen",
-      col_visible: "Sichtbar",
-      col_locked: "Gesperrt",
-      guard: "Schutz: sofort wieder einschalten, falls sie ausgeht",
-      admin_hint: "Neue Steckdosen lernst du wie gewohnt in Home Assistant an (Zigbee, Matter …). Danach stehen sie hier unter „Neu gefunden“.",
-      on: "An",
-      off: "Aus",
-      unavailable: "Nicht erreichbar",
-      locked: "Gesperrt",
-      turn_on: "{name} einschalten",
-      turn_off: "{name} ausschalten",
-      locked_info: "Diese Steckdose ist gesperrt. Sie lässt sich hier weder schalten noch planen.",
-      name: "Name",
-      rename: "Umbenennen",
-      new_name: "Neuer Name",
-      save: "Speichern",
-      cancel: "Abbrechen",
-      rename_hint: "Ändert nur den angezeigten Namen. Automationen und Skripte laufen weiter.",
-      schedule: "Zeitschaltung",
-      schedule_active: "Zeitschaltung aktiv",
-      no_times: "Noch keine Zeiten eingestellt.",
-      slot_on: "An",
-      slot_off: "Aus",
-      kind: "Schaltet",
-      kind_time: "Uhrzeit",
-      kind_sunrise: "Sonnenaufgang",
-      kind_sunset: "Sonnenuntergang",
-      kind_none: "Nie",
-      offset: "Früher oder später",
-      offset_exact: "genau",
-      offset_min: "{sign}{n} Min.",
-      offset_h: "{sign}{n} Std.",
-      sun_today: "Heute: {times}",
-      sun_on: "an {time}",
-      sun_off: "aus {time}",
-      next_day: "(am nächsten Tag)",
-      sun_skip: "Schaltet heute nicht: Aus liegt vor An.",
-      delete_time: "Diese Zeit löschen",
-      add_time: "Weitere Zeit hinzufügen",
-      weekdays: "Wochentage",
-      days: ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"],
-      period: "Nur in einem Zeitraum (z. B. Weihnachten)",
-      from: "Von",
-      to: "Bis",
-      saving: "Speichert …",
-      saved: "Gespeichert",
-      incomplete: "Noch nicht gespeichert: Bitte alle Zeiten und Daten ausfüllen.",
-      save_error: "Speichern fehlgeschlagen: {msg}",
-      next_on: "an {when}",
-      next_off: "aus {when}",
-      at_time: "um {time}",
-      tomorrow_at: "morgen um {time}",
-      day_at: "{day} um {time}",
-      values: "Verbrauch und Werte",
-      tap_hint: "Wert antippen, um den Verlauf zu sehen.",
-      power: "Leistung",
-      energy: "Gesamt",
-      voltage: "Spannung",
-      current: "Stromstärke",
-      temperature: "Temperatur",
-      history_of: "Verlauf: {label}",
-      consumption: "Verbrauch",
-      range_24h: "24 Std.",
-      range_30d: "30 Tage",
-      time_range: "Zeitraum",
-      max: "Max",
-      avg: "Ø",
-      min: "Min",
-      sum: "Summe",
-      since_24h: "vor 24 Std.",
-      since_30d: "vor 30 Tagen",
-      now: "jetzt",
-      no_history: "Für diesen Wert gibt es noch keinen Verlauf.",
-      loading: "Lädt …",
-      settings: "Einstellungen",
-      restore: "Nach Stromausfall",
-      restore_off: "Aus",
-      restore_on: "An",
-      restore_previous: "Wie vorher",
-      led: "LED an der Steckdose",
-      empty: "Noch keine Steckdosen freigegeben.",
-      empty_admin: "Über das Zahnrad legst du fest, welche Steckdosen alle sehen.",
-      not_loaded: "Die Integration „Plug Manager“ ist nicht eingerichtet. Füge sie unter Einstellungen → Geräte & Dienste hinzu.",
-      footer: "Auf eine Steckdose tippen: Name, Zeiten, Verbrauch. Es erscheint nur, was die jeweilige Steckdose kann.",
-      error: "Fehler: {msg}",
-      cost_entity: "Kosten stundengenau mit dem Strompreis aus dem Energie-Dashboard.",
-      cost_estimate: "Kosten geschätzt mit dem aktuellen Strompreis (der Preis-Sensor hat keine Langzeit-Statistik).",
-      cost_fixed: "Kosten mit dem festen Strompreis aus dem Energie-Dashboard.",
-      cost_card: "Kosten mit dem in der Karte eingestellten Preis.",
-      cost_30d: "≈ {cost} in 30 Tagen",
-      room: "Raum",
-      no_room: "Kein Raum",
-      other_rooms: "Weitere Räume",
-      room_strip_hint: "Der Raum gilt für die ganze Steckdosenleiste.",
-      cfg_title: "Titel",
-      cfg_area: "Nur Steckdosen in diesem Bereich",
-      cfg_area_help: "Leer: alle freigegebenen Steckdosen. Die Einstellungen (Zahnrad) zeigen immer alle.",
-      cfg_price: "Strompreis pro kWh",
-      cfg_price_help: "Leer: aus den Energie-Einstellungen. 0 blendet Kosten aus.",
-      cfg_currency: "Währung",
-      catch_up_on: "schaltet ein, sobald erreichbar",
-      catch_up_off: "schaltet aus, sobald erreichbar",
-    },
-  };
+  const LANG_URL = "/api/plug_manager/lang/";
+  const I18N = {}; // filled from the "common" section of translations/<code>.json
+  function newCardId() {
+    return `c${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36)}`;
+  }
+  const I18N_LOADING = {};
+
+  function langCode(lang) {
+    return String(lang || "en").split("-")[0].toLowerCase();
+  }
+
+  // Loads the card texts (translations/<code>.json, section "common") once; a missing file simply falls back to English.
+  function loadLang(lang) {
+    const code = langCode(lang);
+    if (!I18N_LOADING[code]) {
+      I18N_LOADING[code] = fetch(`${LANG_URL}${code}.json?v=${CARD_VERSION}`, { cache: "no-cache" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data && data.common) I18N[code] = data.common;
+          return !!(data && data.common);
+        })
+        .catch(() => false);
+    }
+    return I18N_LOADING[code];
+  }
+
+  loadLang("en");
 
   const PLATFORM_LABELS = {
     zha: "Zigbee", mqtt: "MQTT", matter: "Matter", fritzbox: "FRITZ!DECT", shelly: "Shelly",
@@ -270,10 +66,8 @@
   const ICON = {
     plug: svg('<path d="M9 2v6M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0V8z"/><path d="M12 18v4"/>', 22),
     lock: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 22),
-    gear: svg('<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>', 22),
     down: svg('<path d="M6 9l6 6 6-6"/>'),
     up: svg('<path d="M6 15l6-6 6 6"/>'),
-    pencil: svg('<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>', 18),
     clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
     bolt: svg('<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>'),
     plus: svg('<path d="M12 5v14M5 12h14"/>', 18),
@@ -356,6 +150,14 @@
     return factor;
   }
   const errText = (err) => (err && (err.message || err.code)) || String(err);
+
+  // The server sends short error codes (e.g. "plug_not_found"); translate the ones we know.
+  const translateError = (err, t) => {
+    const raw = errText(err);
+    const key = `err_${raw}`;
+    const text = t(key);
+    return text === key ? raw : text;
+  };
   const clone = (value) => JSON.parse(JSON.stringify(value));
 
   // ------------------------------------------------------------------
@@ -487,6 +289,7 @@
     .plug-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
     .plug-name { font-weight: 600; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .plug-status { font-size: 0.85rem; color: var(--pm-muted); }
+    .pm-power { display: inline-block; padding: 1px 8px; border-radius: 8px; background: rgba(128, 128, 128, 0.2); color: var(--primary-text-color); font-weight: 500; white-space: nowrap; }
     .chev { color: var(--pm-muted); display: flex; }
     .lock { flex: none; width: 56px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--pm-muted); }
 
@@ -562,26 +365,6 @@
     .chart .area { fill: var(--pm-accent); fill-opacity: 0.12; }
     .chart .bar { fill: var(--pm-accent); fill-opacity: 0.75; }
     .info { display: flex; gap: 10px; align-items: flex-start; color: var(--pm-muted); }
-
-    .panel { border: 1px solid var(--pm-border); border-radius: var(--pm-radius); padding: 2px 10px; background: var(--pm-card); }
-    .admin-list { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 20px; }
-    @container pmcard (min-width: 760px) { .admin-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    .admin-row { padding: 8px 2px; border-bottom: 1px solid var(--pm-border); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-    .admin-main { display: flex; align-items: center; gap: 2px; }
-    .admin-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-    .name-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
-    .swcap { flex: none; width: 60px; display: flex; flex-direction: column; align-items: center; }
-    .swcap .cap { font-size: 0.65rem; color: var(--pm-muted); margin-top: -6px; }
-    .chip { font-size: 0.7rem; font-weight: 600; border-radius: 999px; padding: 2px 8px; white-space: nowrap;
-      background: var(--pm-surface); color: var(--pm-muted); }
-    .chip.on { background: color-mix(in srgb, var(--pm-active) 24%, transparent); color: var(--pm-text); }
-    .chip.bad { background: color-mix(in srgb, var(--pm-danger) 14%, transparent); color: var(--pm-danger); }
-    .guard { display: flex; align-items: center; gap: 8px; font-size: 0.8rem; min-height: 32px; cursor: pointer; }
-    .guard input { width: 18px; height: 18px; margin: 0; accent-color: var(--pm-accent); }
-    .section-title { font-size: 0.8rem; font-weight: 700; color: var(--pm-muted); }
-    .new-list { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
-    .new-item { border: 1px dashed var(--pm-active); background: color-mix(in srgb, var(--pm-active) 10%, transparent);
-      border-radius: var(--pm-radius); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
   `;
 
   // ------------------------------------------------------------------
@@ -614,38 +397,44 @@
       this._root = this.shadowRoot.querySelector(".root");
       this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
       this.shadowRoot.addEventListener("change", (ev) => this._onChange(ev));
-      this.shadowRoot.addEventListener("input", (ev) => this._onInput(ev));
-      this.shadowRoot.addEventListener("keydown", (ev) => this._onKeyDown(ev));
     }
 
+    // A new card starts empty: the keys below also mark it as made with the editor.
     static getStubConfig() {
-      return {};
+      // card_id tells the server which card locks which plug, so a lock goes away with its card entry.
+      return { version: 2, card_id: newCardId(), entities: [], locked_entities: [], guard_entities: [] };
     }
 
-    // Visual editor in the dashboard. The area selector stores the area id, which _inArea accepts.
-    static getConfigForm() {
-      // Static: no hass here, Home Assistant sets <html lang> to the user's language.
-      const dict = I18N[(document.documentElement.lang || "en").split("-")[0]] || I18N.en;
-      const t = (key) => dict[key] || I18N.en[key];
-      return {
-        schema: [
-          { name: "title", selector: { text: {} } },
-          { name: "area", selector: { area: {} } },
-          { name: "price", selector: { number: { min: 0, step: 0.001, mode: "box" } } },
-          { name: "currency", selector: { text: {} } },
-        ],
-        computeLabel: (field) => t(`cfg_${field.name}`),
-        computeHelper: (field) => t(`cfg_${field.name}_help`),
-      };
+    static getConfigElement() {
+      return document.createElement(EDITOR_TAG);
     }
 
     setConfig(config) {
       this._config = Object.assign({}, config || {});
+      this._applyOverrides();
       this._scheduleRender();
+      this._syncConfig();
+    }
+
+    // Name and room shown on this card only (set per plug in the card editor).
+    _applyOverrides() {
+      const names = this._config.names && typeof this._config.names === "object" ? this._config.names : {};
+      const rooms = this._config.rooms && typeof this._config.rooms === "object" ? this._config.rooms : {};
+      for (const plug of this._plugs || []) {
+        plug.label = (typeof names[plug.entity_id] === "string" && names[plug.entity_id].trim()) || plug.name;
+        const areaId = rooms[plug.entity_id];
+        let place = plug.area;
+        if (areaId) {
+          const found = (this._areas || []).find((a) => a.id === areaId);
+          const fromHass = this._hass && this._hass.areas && this._hass.areas[areaId];
+          place = (found && found.name) || (fromHass && fromHass.name) || plug.area;
+        }
+        plug.place = place;
+      }
     }
 
     getCardSize() {
-      const count = this._plugs ? this._plugs.filter((p) => p.visible && !p.is_new && this._inArea(p)).length : 3;
+      const count = this._plugs ? this._shownPlugs().length : 3;
       return 2 + count;
     }
 
@@ -713,6 +502,7 @@
       const result = await this._hass.callWS({ type: "plug_manager/list" });
       this._plugs = result.plugs || [];
       this._areas = result.areas || [];
+      this._applyOverrides();
       this._floors = result.floors || [];
       this._sun = result.sun || null;
       this._isAdmin = !!result.is_admin;
@@ -725,6 +515,7 @@
       if (this._energyPrice && this._energyPrice.entity) tracked.add(this._energyPrice.entity);
       this._tracked = tracked;
       this._scheduleRender();
+      this._syncConfig();
     }
 
     _fetchSoon() {
@@ -741,11 +532,17 @@
     }
 
     // `area:` in the card config limits the user view to one area, by name or area id.
+    // Areas chosen in the editor (`areas`), plus the single `area` older cards used.
+    _areaList() {
+      const list = Array.isArray(this._config.areas) ? this._config.areas : [];
+      const all = this._config.area ? [...list, this._config.area] : list;
+      return all.filter((id) => typeof id === "string" && id).map((id) => id.trim().toLowerCase());
+    }
+
     _inArea(plug) {
-      const area = this._config.area;
-      if (!area) return true;
-      const wanted = String(area).trim().toLowerCase();
-      return (plug.area_id || "").toLowerCase() === wanted || (plug.area || "").trim().toLowerCase() === wanted;
+      const wanted = this._areaList();
+      if (!wanted.length) return true;
+      return wanted.includes((plug.area_id || "").toLowerCase()) || wanted.includes((plug.area || "").trim().toLowerCase());
     }
 
     _plug(id) {
@@ -768,9 +565,14 @@
     }
 
     _t(key, vars) {
-      const base = this._lang().split("-")[0];
-      const dict = I18N[base] || I18N.en;
-      let text = dict[key] !== undefined ? dict[key] : I18N.en[key] !== undefined ? I18N.en[key] : key;
+      const base = langCode(this._lang());
+      if (this._langAsked !== base) {
+        this._langAsked = base;
+        Promise.all([loadLang("en"), loadLang(base)]).then(() => this._scheduleRender());
+      }
+      const dict = I18N[base] || I18N.en || {};
+      const en = I18N.en || {};
+      let text = dict[key] !== undefined ? dict[key] : en[key] !== undefined ? en[key] : key;
       if (vars && typeof text === "string") {
         for (const [name, value] of Object.entries(vars)) text = text.split(`{${name}}`).join(String(value));
       }
@@ -943,23 +745,38 @@
       return this._t(next.action === "on" ? "next_on" : "next_off", { when });
     }
 
-    _statusText(plug) {
+    // Pieces of the line under the plug name; the power value is flagged so it can get a badge.
+    _statusParts(plug) {
       const state = this._state(plug.entity_id);
       if (!state || state.state === "unavailable") {
         const parts = [];
-        if (plug.area) parts.push(plug.area);
-        parts.push(this._t("unavailable"));
-        if (plug.pending) parts.push(this._t(plug.pending === "on" ? "catch_up_on" : "catch_up_off"));
-        return parts.join(" · ");
+        if (plug.place) parts.push({ text: plug.place });
+        parts.push({ text: this._t("unavailable") });
+        if (plug.pending) parts.push({ text: this._t(plug.pending === "on" ? "catch_up_on" : "catch_up_off") });
+        return parts;
       }
       const parts = [];
-      if (plug.area) parts.push(plug.area);
-      if (plug.locked) parts.push(this._t("locked"));
-      parts.push(state.state === "on" ? this._t("on") : state.state === "off" ? this._t("off") : state.state);
+      if (plug.place) parts.push({ text: plug.place });
+      if (plug.locked) parts.push({ text: this._t("locked") });
+      parts.push({ text: state.state === "on" ? this._t("on") : state.state === "off" ? this._t("off") : state.state });
       const power = plug.related && plug.related.power;
-      if (power && state.state === "on" && isFinite(parseFloat(this._state(power)?.state))) parts.push(this._fmtState(power));
-      if (!plug.locked && !this._drafts[plug.id] && plug.next) parts.push(this._nextText(plug.next));
-      return parts.join(" · ");
+      if (power && state.state === "on" && isFinite(parseFloat(this._state(power)?.state))) {
+        parts.push({ text: this._fmtState(power), power: true });
+      }
+      if (!plug.locked && !this._drafts[plug.id] && plug.next) parts.push({ text: this._nextText(plug.next) });
+      return parts;
+    }
+
+    _statusText(plug) {
+      return this._statusParts(plug).map((part) => part.text).join(" · ");
+    }
+
+    // With "power_badge" on, the power value sits in a grey rounded badge.
+    _statusHtml(plug) {
+      if (!this._config.power_badge) return esc(this._statusText(plug));
+      return this._statusParts(plug)
+        .map((part) => (part.power ? `<span class="pm-power">${esc(part.text)}</span>` : esc(part.text)))
+        .join(" · ");
     }
 
     _subText(plug) {
@@ -971,7 +788,7 @@
       let device = [maker, model].filter(Boolean).join(" ");
       // The integration already names the maker (Shelly · Power Strip 4 Gen4)
       if (maker && platform.toLowerCase() === maker.toLowerCase()) device = model || "";
-      return [platform, device, plug.area].filter(Boolean).join(" · ");
+      return [platform, device, plug.place].filter(Boolean).join(" · ");
     }
 
     // ---------------- rendering ----------------
@@ -997,37 +814,107 @@
       if (!this._plugs) {
         if (this._loadError) {
           const code = this._loadError && this._loadError.code;
-          const text = code === "unknown_command" || code === "not_loaded" ? this._t("not_loaded") : this._t("error", { msg: errText(this._loadError) });
+          const text = code === "unknown_command" || code === "not_loaded" ? this._t("not_loaded") : this._t("error", { msg: translateError(this._loadError, (k) => this._t(k)) });
           return `<div class="msg" data-key="msg">${esc(text)}</div>`;
         }
         return `<div class="msg" data-key="msg">${esc(this._t("loading"))}</div>`;
       }
       const isAdmin = this._isAdmin && !(this._hass.user && this._hass.user.is_admin === false);
-      const adminMode = isAdmin && this._ui.admin;
-      const shared = this._plugs.filter((p) => !p.is_new && p.visible && this._inArea(p));
+      const shared = this._shownPlugs();
       const onCount = shared.filter((p) => this._state(p.entity_id)?.state === "on").length;
-      const known = this._plugs.filter((p) => !p.is_new);
-      const title = adminMode ? this._t("manage_title") : this._config.title || this._t("title");
-      const sub = adminMode
-        ? this._t("admin_summary", { visible: known.filter((p) => p.visible).length, locked: known.filter((p) => p.locked).length })
-        : this._t("summary_on", { on: onCount, total: shared.length });
-      let action = "";
-      if (isAdmin) {
-        action = adminMode
-          ? `<button class="btn primary" data-action="toggle-admin">${esc(this._t("done"))}</button>`
-          : `<button class="icon-btn" data-action="toggle-admin" aria-label="${esc(this._t("open_settings"))}" title="${esc(this._t("open_settings"))}">${ICON.gear}</button>`;
-      }
+      const title = this._config.title || this._t("title");
+      const sub = this._t("summary_on", { on: onCount, total: shared.length });
       const error = this._error ? `<div class="error" role="alert" data-key="error">${esc(this._error)}</div>` : "";
-      const head = `<div class="head" data-key="head"><div class="head-text"><h2 class="title">${esc(title)}</h2><div class="sub">${esc(sub)}</div></div>${action}</div>`;
-      const body = adminMode ? this._adminHtml(known) : this._userHtml(shared, isAdmin);
-      return head + error + body;
+      const head = `<div class="head" data-key="head"><div class="head-text"><h2 class="title">${esc(title)}</h2><div class="sub">${esc(sub)}</div></div></div>`;
+      const legacy = isAdmin && this._isLegacy() ? `<p class="muted" data-key="legacy">${esc(this._t("legacy_hint"))}</p>` : "";
+      return head + error + legacy + this._userHtml(shared, isAdmin);
+    }
+
+    // Cards made before the editor have none of these keys: they keep showing every shared plug.
+    _isLegacy() {
+      return !["version", "entities", "locked_entities", "guard_entities"].some((key) => key in this._config);
+    }
+
+    // Plugs picked on this card (shown, locked, protected), in that order.
+    _pickedIds() {
+      return [...new Set([...this._entityList("entities"), ...this._entityList("locked_entities"), ...this._entityList("guard_entities")])];
+    }
+
+    // Plugs shown on this card: the picked ones plus all plugs of the chosen area.
+    _shownPlugs() {
+      const shared = this._plugs.filter((p) => !p.is_new && p.visible);
+      if (this._isLegacy()) return shared.filter((p) => this._inArea(p));
+      const ids = this._pickedIds();
+      const picked = ids.map((id) => shared.find((p) => p.entity_id === id)).filter(Boolean);
+      const byArea = this._areaList().length ? shared.filter((p) => !ids.includes(p.entity_id) && this._inArea(p)) : [];
+      return picked.concat(byArea);
+    }
+
+    _entityList(key) {
+      const value = this._config[key];
+      return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
+    }
+
+    // Admins: share the plugs of this card with everybody and tell the server which plugs this
+    // card locks or protects (protected plugs are locked too). The server keeps a lock as long
+    // as one card asks for it and lifts it when the last card drops the plug. The area only
+    // shares plugs, it never changes locks.
+    async _syncConfig() {
+      if (this._syncing || !this._plugs || !this._hass || this._isLegacy()) return;
+      if (!this._isAdmin || (this._hass.user && this._hass.user.is_admin === false)) return;
+      const cardId = typeof this._config.card_id === "string" ? this._config.card_id : "";
+      const ids = this._pickedIds();
+      const locked = this._entityList("locked_entities");
+      const guard = this._entityList("guard_entities");
+      const jobs = [];
+      const claims = {};
+      for (const plug of this._plugs) {
+        const picked = ids.includes(plug.entity_id);
+        if (!picked && !(this._areaList().length && this._inArea(plug))) continue;
+        const changes = {};
+        if (plug.is_new || !plug.known) changes.known = true;
+        if (!plug.visible) changes.visible = true;
+        if (picked) {
+          const wantGuard = guard.includes(plug.entity_id);
+          const wantLocked = wantGuard || locked.includes(plug.entity_id);
+          if (wantLocked) claims[plug.id] = wantGuard ? "guard" : "locked";
+          // Cards without card_id (made before it existed) can only add locks, never lift them.
+          if (!cardId && wantLocked && !plug.locked) changes.locked = true;
+          if (!cardId && wantGuard && !plug.guard) changes.guard = true;
+        }
+        if (Object.keys(changes).length) jobs.push([plug.id, changes]);
+      }
+      const signature = JSON.stringify([jobs, cardId ? claims : null]);
+      const claimsSignature = JSON.stringify(claims);
+      const claimsChanged = !!cardId && claimsSignature !== this._lastClaims;
+      if (!jobs.length && !claimsChanged) {
+        this._lastSync = "";
+        return;
+      }
+      if (signature === this._lastSync && !claimsChanged) return; // already tried, do not loop
+      this._lastSync = signature;
+      this._syncing = true;
+      try {
+        for (const [id, changes] of jobs) {
+          await this._hass.callWS(Object.assign({ type: "plug_manager/configure", plug_id: id }, changes));
+        }
+        if (claimsChanged) {
+          await this._hass.callWS({ type: "plug_manager/claims", card_id: cardId, claims });
+          this._lastClaims = claimsSignature;
+        }
+      } catch (err) {
+        this._showError(err);
+      } finally {
+        this._syncing = false;
+      }
+      this._fetchSoon();
     }
 
     _userHtml(shared, isAdmin) {
       if (!shared.length) {
         return `<p class="muted" data-key="empty">${esc(this._t("empty"))}${isAdmin ? " " + esc(this._t("empty_admin")) : ""}</p>`;
       }
-      return `<div class="plugs" data-key="plugs">${shared.map((p) => this._plugHtml(p)).join("")}</div><p class="foot" data-key="foot">${esc(this._t("footer"))}</p>`;
+      return `<div class="plugs" data-key="plugs">${shared.map((p) => this._plugHtml(p)).join("")}</div>${this._config.hide_help ? "" : `<p class="foot" data-key="foot">${esc(this._t("footer"))}</p>`}`;
     }
 
     _plugHtml(plug) {
@@ -1037,13 +924,13 @@
       const expanded = this._ui.expanded === plug.id;
       let control = "";
       if (plug.locked) control = `<span class="lock" role="img" aria-label="${esc(this._t("locked"))}">${ICON.lock}</span>`;
-      else if (!unavailable) control = this._switchHtml(on, "switch", plug.id, this._t(on ? "turn_off" : "turn_on", { name: plug.name }));
+      else if (!unavailable) control = this._switchHtml(on, "switch", plug.id, this._t(on ? "turn_off" : "turn_on", { name: plug.label }));
       const iconClass = on && !plug.locked ? "on" : "";
       return `<div class="plug ${expanded ? "expanded" : ""}" data-key="plug-${esc(plug.id)}">
         <div class="plug-head">
           <button class="plug-main" data-action="expand" data-id="${esc(plug.id)}" aria-expanded="${expanded ? "true" : "false"}">
             <span class="plug-icon ${iconClass}">${ICON.plug}</span>
-            <span class="plug-text"><span class="plug-name">${esc(plug.name)}</span><span class="plug-status">${esc(this._statusText(plug))}</span></span>
+            <span class="plug-text"><span class="plug-name">${esc(plug.label)}</span><span class="plug-status">${this._statusHtml(plug)}</span></span>
             <span class="chev">${expanded ? ICON.up : ICON.down}</span>
           </button>${control}
         </div>${expanded ? this._detailHtml(plug) : ""}
@@ -1053,49 +940,10 @@
     _detailHtml(plug) {
       const colA = plug.locked
         ? `<div class="sec"><div class="info">${ICON.lock}<p>${esc(this._t("locked_info"))}</p></div></div>`
-        : this._nameHtml(plug) + this._scheduleHtml(plug);
+        : this._scheduleHtml(plug);
       const colB = this._valuesHtml(plug) + (plug.locked ? "" : this._optionsHtml(plug));
       const two = colB ? "two" : "";
       return `<div class="detail ${two}"><div class="col col-a">${colA}</div>${colB ? `<div class="col col-b">${colB}</div>` : ""}</div>`;
-    }
-
-    _nameHtml(plug) {
-      if (this._ui.editing === plug.id) {
-        return `<div class="sec" data-key="name-edit">
-          <label class="lbl" for="rn-${esc(plug.id)}">${esc(this._t("new_name"))}</label>
-          <input id="rn-${esc(plug.id)}" class="input" type="text" maxlength="64" value="${esc(this._ui.draft)}" data-action="rename-input" data-id="${esc(plug.id)}">
-          <div class="row wrap">
-            <button class="btn primary" data-action="rename-save" data-id="${esc(plug.id)}">${esc(this._t("save"))}</button>
-            <button class="btn" data-action="rename-cancel" data-id="${esc(plug.id)}">${esc(this._t("cancel"))}</button>
-          </div>
-          <p class="muted small">${esc(this._t("rename_hint"))}</p>
-          ${this._roomHtml(plug)}
-        </div>`;
-      }
-      return `<div class="sec" data-key="name-view"><div class="row">
-          <div class="grow"><div class="lbl">${esc(this._t("name"))}</div><div class="val">${esc(plug.name)}</div></div>
-          <button class="btn" data-action="rename-start" data-id="${esc(plug.id)}">${ICON.pencil}<span>${esc(this._t("rename"))}</span></button>
-        </div>${this._roomHtml(plug)}</div>`;
-    }
-
-    _roomHtml(plug) {
-      const areas = this._areas || [];
-      const floors = this._floors || [];
-      const option = (area) =>
-        `<option value="${esc(area.id)}" ${area.id === plug.area_id ? "selected" : ""}>${esc(area.name)}</option>`;
-      let options = `<option value="" ${plug.area_id ? "" : "selected"}>${esc(this._t("no_room"))}</option>`;
-      if (floors.length) {
-        for (const floor of floors) {
-          const list = areas.filter((area) => area.floor_id === floor.id);
-          if (list.length) options += `<optgroup label="${esc(floor.name)}">${list.map(option).join("")}</optgroup>`;
-        }
-        const rest = areas.filter((area) => !floors.some((floor) => floor.id === area.floor_id));
-        if (rest.length) options += `<optgroup label="${esc(this._t("other_rooms"))}">${rest.map(option).join("")}</optgroup>`;
-      } else {
-        options += areas.map(option).join("");
-      }
-      const hint = plug.shared_device ? `<p class="muted small">${esc(this._t("room_strip_hint"))}</p>` : "";
-      return `<label class="field" data-key="room"><span class="lbl">${esc(this._t("room"))}</span><select class="input" data-action="area" data-id="${esc(plug.id)}">${options}</select></label>${hint}`;
     }
 
     // One row of a timer slot: "On  [Time | Sunrise | Sunset | Never]  [18:00 | offset]".
@@ -1155,7 +1003,7 @@
     _scheduleHtml(plug) {
       const schedule = this._schedule(plug);
       const period = schedule.period || { enabled: false };
-      const days = this._t("days");
+      const days = [1, 2, 3, 4, 5, 6, 7].map((n) => this._t(`day_${n}`));
       const id = esc(plug.id);
       const saveState = this._saveState[plug.id];
       let badge = "";
@@ -1321,55 +1169,6 @@
       return `<div class="sec" data-key="options"><div class="sec-head">${ICON.sliders}<h3>${esc(this._t("settings"))}</h3></div>${parts.join("")}</div>`;
     }
 
-    _adminHtml(known) {
-      const fresh = this._plugs.filter((p) => p.is_new);
-      let newHtml = "";
-      if (fresh.length) {
-        const items = fresh
-          .map(
-            (p) => `<div class="new-item" data-key="new-${esc(p.id)}">
-              <div><div class="plug-name">${esc(p.name)}</div><div class="muted small">${esc(this._subText(p))}</div></div>
-              <div class="row wrap">
-                <button class="btn primary" data-action="new-share" data-id="${esc(p.id)}">${esc(this._t("share"))}</button>
-                <button class="btn" data-action="new-keep" data-id="${esc(p.id)}">${esc(this._t("keep_hidden"))}</button>
-              </div></div>`
-          )
-          .join("");
-        const all = fresh.length > 1 ? `<button class="btn" data-action="new-keep-all">${esc(this._t("keep_all_hidden"))}</button>` : "";
-        newHtml = `<div class="row wrap" data-key="new-head"><h3 class="section-title grow">${esc(this._t("new_found"))} (${fresh.length})</h3>${all}</div><div class="new-list" data-key="new-list">${items}</div>`;
-      }
-      const rows = known
-        .map((p) => {
-          const state = this._state(p.entity_id);
-          let chip = this._t("off");
-          let chipClass = "";
-          if (!state || state.state === "unavailable") {
-            chip = this._t("unavailable");
-            chipClass = "bad";
-          } else if (state.state === "on") {
-            chip = this._t("on");
-            const power = p.related && p.related.power;
-            if (power && isFinite(parseFloat(this._state(power)?.state))) chip += ` · ${this._fmtState(power)}`;
-            chipClass = "on";
-          }
-          const guard = p.locked
-            ? `<label class="guard"><input type="checkbox" data-action="guard" data-id="${esc(p.id)}" ${p.guard ? "checked" : ""}><span>${esc(this._t("guard"))}</span></label>`
-            : "";
-          return `<div class="admin-row" data-key="adm-${esc(p.id)}">
-            <div class="admin-main">
-              <div class="admin-text"><div class="name-line"><span class="plug-name">${esc(p.name)}</span><span class="chip ${chipClass}">${esc(chip)}</span></div><div class="muted small">${esc(this._subText(p))}</div></div>
-              <div class="swcap">${this._switchHtml(p.visible, "cfg", p.id, `${p.name}: ${this._t("col_visible")}`, 'data-field="visible"')}<span class="cap" aria-hidden="true">${esc(this._t("col_visible"))}</span></div>
-              <div class="swcap">${this._switchHtml(p.locked, "cfg", p.id, `${p.name}: ${this._t("col_locked")}`, 'data-field="locked"')}<span class="cap" aria-hidden="true">${esc(this._t("col_locked"))}</span></div>
-            </div>${guard}
-          </div>`;
-        })
-        .join("");
-      return `<p class="muted" data-key="admin-intro">${esc(this._t("admin_only"))}</p>${newHtml}
-        <h3 class="section-title" data-key="all-head">${esc(this._t("all_plugs"))} (${known.length})</h3>
-        <div class="panel" data-key="admin-panel"><div class="admin-list">${rows}</div></div>
-        <p class="foot" data-key="admin-hint">${esc(this._t("admin_hint"))}</p>`;
-    }
-
     // ---------------- events ----------------
 
     _onClick(ev) {
@@ -1378,10 +1177,6 @@
       const action = el.dataset.action;
       const id = el.dataset.id;
       switch (action) {
-        case "toggle-admin":
-          this._ui.admin = !this._ui.admin;
-          this._ui.editing = null;
-          break;
         case "expand":
           this._ui.expanded = this._ui.expanded === id ? null : id;
           this._ui.editing = null;
@@ -1390,24 +1185,6 @@
         case "switch":
           this._switch(id);
           return;
-        case "rename-start":
-          this._ui.editing = id;
-          this._ui.draft = this._plug(id)?.name || "";
-          this._scheduleRender();
-          setTimeout(() => {
-            const input = this.shadowRoot.getElementById(`rn-${id}`);
-            if (input) {
-              input.focus();
-              input.select();
-            }
-          }, 60);
-          return;
-        case "rename-save":
-          this._saveName(id);
-          return;
-        case "rename-cancel":
-          this._ui.editing = null;
-          break;
         case "sched-enabled":
           this._editSchedule(id, (s) => {
             s.enabled = !s.enabled;
@@ -1447,21 +1224,6 @@
           this._option(id, "led", this._state(plug?.related?.led)?.state !== "on");
           return;
         }
-        case "cfg": {
-          const plug = this._plug(id);
-          const field = el.dataset.field;
-          if (plug) this._configure(id, { [field]: !plug[field] });
-          return;
-        }
-        case "new-share":
-          this._configure(id, { known: true, visible: true });
-          return;
-        case "new-keep":
-          this._configure(id, { known: true, visible: false });
-          return;
-        case "new-keep-all":
-          for (const plug of this._plugs.filter((p) => p.is_new)) this._configure(plug.id, { known: true, visible: false });
-          return;
         default:
           return;
       }
@@ -1518,34 +1280,13 @@
         this._editSchedule(id, (s) => {
           s.period[el.dataset.field] = el.value || null;
         });
-      } else if (action === "guard") {
-        this._configure(id, { guard: el.checked });
-      } else if (action === "area") {
-        this._setArea(id, el.value || null);
-      }
-    }
-
-    _onInput(ev) {
-      const el = ev.target;
-      if (el.dataset && el.dataset.action === "rename-input") this._ui.draft = el.value;
-    }
-
-    _onKeyDown(ev) {
-      const el = ev.target;
-      if (!el.dataset || el.dataset.action !== "rename-input") return;
-      if (ev.key === "Enter") {
-        ev.preventDefault();
-        this._saveName(el.dataset.id);
-      } else if (ev.key === "Escape") {
-        this._ui.editing = null;
-        this._scheduleRender();
       }
     }
 
     // ---------------- actions ----------------
 
     _showError(err) {
-      this._error = this._t("error", { msg: errText(err) });
+      this._error = this._t("error", { msg: translateError(err, (k) => this._t(k)) });
       this._scheduleRender();
       clearTimeout(this._errorTimer);
       this._errorTimer = setTimeout(() => {
@@ -1563,37 +1304,6 @@
       } catch (err) {
         this._showError(err);
       }
-    }
-
-    async _saveName(id) {
-      const name = (this._ui.draft || "").trim();
-      if (!name) return;
-      try {
-        await this._hass.callWS({ type: "plug_manager/rename", plug_id: id, name });
-        const plug = this._plug(id);
-        if (plug) plug.name = name;
-        this._ui.editing = null;
-        this._scheduleRender();
-        this._fetchSoon();
-      } catch (err) {
-        this._showError(err);
-      }
-    }
-
-    async _setArea(id, areaId) {
-      const plug = this._plug(id);
-      if (plug) {
-        const area = (this._areas || []).find((a) => a.id === areaId);
-        plug.area_id = areaId;
-        plug.area = area ? area.name : null;
-      }
-      this._scheduleRender();
-      try {
-        await this._hass.callWS({ type: "plug_manager/area", plug_id: id, area_id: areaId });
-      } catch (err) {
-        this._showError(err);
-      }
-      this._fetchSoon();
     }
 
     async _configure(id, changes) {
@@ -1774,15 +1484,502 @@
     return outlet || PLUG_PLATFORMS.has(entry.platform) ? suggestion : null;
   }
 
+  // ---------------------------------------------------------------------------
+  // Card editor: general options plus the plug list. Every plug has hidden settings
+  // (lock, protection, name, room) behind the "+" button.
+  // ---------------------------------------------------------------------------
+
+  const EDITOR_ICON = {
+    chevron: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg>',
+    close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>',
+    add: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16h7v-2H3v2zm15-2v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zM14 6H3v2h11V6zm0 4H3v2h11v-2z"/></svg>',
+  };
+
+  const EDITOR_STYLES = `
+    :host { display: block; }
+    * { box-sizing: border-box; }
+    .root { display: grid; gap: 20px; }
+    .label { margin: 0 0 4px; font-size: 16px; font-weight: 400; color: var(--primary-text-color); }
+    .help { margin: 8px 0 0; font-size: 13px; color: var(--secondary-text-color); line-height: 1.4; }
+    .list { display: grid; }
+    .row { border-bottom: 1px solid var(--divider-color, #d0d0d0); }
+    .rhead { display: flex; align-items: center; gap: 4px; min-height: 56px; padding: 6px 0; }
+    .ricon { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; margin-right: 8px; color: var(--secondary-text-color); --mdc-icon-size: 24px; }
+    .rname { flex: 1; min-width: 0; }
+    .rname b { display: block; font-weight: 400; color: var(--primary-text-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rname small { display: block; color: var(--secondary-text-color); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rname small.warn { color: var(--error-color, #db4437); }
+    .icon { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--primary-text-color); cursor: pointer; }
+    .icon svg { width: 24px; height: 24px; fill: currentColor; transition: transform 0.15s; }
+    .icon:hover, .icon:focus-visible { background: var(--secondary-background-color, #eee); outline: none; }
+    .icon.x svg { width: 18px; height: 18px; }
+    .icon.open svg { transform: rotate(180deg); }
+    .more { display: grid; gap: 14px; padding: 0 0 16px 52px; }
+    .chk { display: flex; gap: 10px; align-items: flex-start; padding-top: 4px; cursor: pointer; }
+    .chk input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--primary-color, #03a9f4); }
+    .chk b { display: block; font-weight: 500; color: var(--primary-text-color); }
+    .chk small { display: block; margin-top: 2px; color: var(--secondary-text-color); font-size: 12.5px; line-height: 1.4; }
+    .field { display: grid; gap: 4px; }
+    .field > span { font-size: 13px; color: var(--secondary-text-color); }
+    .field .help { margin: 0; }
+    .inline { display: flex; gap: 8px; }
+    input[type=text], select { width: 100%; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--divider-color, #b0b0b0); border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; }
+    .btn { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); font: inherit; cursor: pointer; }
+    .addbtn { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 18px; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent); color: var(--primary-color, #03a9f4); font: inherit; font-weight: 500; cursor: pointer; }
+    .addbtn svg { width: 24px; height: 24px; fill: currentColor; }
+    .err { margin: 6px 0 0; color: var(--error-color, #db4437); font-size: 13px; }
+  `;
+
+  class PlugManagerCardEditor extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._plugs = [];
+      this._areas = [];
+      this._open = new Set();
+      this._error = "";
+      this._ready = false;
+      this._listed = false;
+      this._adding = "";
+      this._drafts = {}; // names typed but not saved yet, so a redraw never loses them
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      for (const form of this._forms || []) form.hass = hass;
+      if (this._picker) this._picker.hass = hass;
+      if (!this._ready) this._start();
+    }
+
+    setConfig(config) {
+      const next = Object.assign({}, config || {});
+      // Home Assistant hands our own change back: nothing to redraw then.
+      if (this._ready && JSON.stringify(next) === JSON.stringify(this._config)) return;
+      this._config = next;
+      if (this._ready) this._update();
+      else if (this._hass) this._start();
+    }
+
+    _lang() {
+      return langCode((this._hass && this._hass.language) || document.documentElement.lang);
+    }
+
+    _t(key) {
+      const dict = I18N[this._lang()] || I18N.en || {};
+      const en = I18N.en || {};
+      return dict[key] !== undefined ? dict[key] : en[key] !== undefined ? en[key] : key;
+    }
+
+    _help(key) {
+      const dict = I18N[this._lang()] || I18N.en || {};
+      return dict[key] || (I18N.en || {})[key] || "";
+    }
+
+    async _start() {
+      if (this._starting || !this._hass) return;
+      this._starting = true;
+      await Promise.all([loadLang("en"), loadLang(this._lang())]);
+      this._build();
+      this._ready = true;
+      this._update();
+      this._load();
+    }
+
+    _build() {
+      const section = (id, label, help, button) => `<section>
+          <div class="label">${esc(label)}</div>
+          <div class="list" id="${id}list"></div>
+          <button type="button" class="addbtn" data-add="${id}">${EDITOR_ICON.add}<span>${esc(button)}</span></button>
+          <div id="${id}pick"></div>
+          <p class="help">${esc(help)}</p>
+        </section>`;
+      this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><div class="root">
+        <div id="top"></div>
+        ${section("plugs", this._t("cfg_entities"), this._t("cfg_entities_help"), this._t("ed_add"))}
+        ${section("areas", this._t("cfg_areas"), this._t("cfg_areas_help"), this._t("ed_add_area"))}
+        <div id="rest"></div>
+        <p class="err" id="err"></p>
+      </div>`;
+      const makeForm = (schema, host) => {
+        const form = document.createElement("ha-form");
+        form.hass = this._hass;
+        form.schema = schema;
+        form.computeLabel = (field) => this._t(`cfg_${field.name}`);
+        form.computeHelper = (field) => this._help(`cfg_${field.name}_help`);
+        form.addEventListener("value-changed", (ev) => {
+          ev.stopPropagation();
+          this._emit(Object.assign({}, this._config, ev.detail.value));
+        });
+        this.shadowRoot.getElementById(host).appendChild(form);
+        return form;
+      };
+      this._formTop = makeForm([{ name: "title", selector: { text: {} } }], "top");
+      this._formRest = makeForm(
+        [
+          { name: "price", selector: { number: { min: 0, step: 0.001, mode: "box" } } },
+          { name: "currency", selector: { text: {} } },
+          { name: "power_badge", selector: { boolean: {} } },
+          { name: "hide_help", selector: { boolean: {} } },
+        ],
+        "rest",
+      );
+      this._forms = [this._formTop, this._formRest];
+
+      const root = this.shadowRoot;
+      root.addEventListener("click", (ev) => this._onClick(ev));
+      root.addEventListener("change", (ev) => this._onChange(ev));
+      root.addEventListener("input", (ev) => {
+        const el = ev.target;
+        if (el.dataset && el.dataset.act === "name") this._drafts[el.dataset.eid] = el.value;
+      });
+      root.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.act === "name") {
+          ev.preventDefault();
+          this._rename(ev.target.dataset.eid, ev.target.value);
+        }
+      });
+    }
+
+    // The picker opens under the "add" button and is thrown away after every pick.
+    _showPicker(kind) {
+      for (const id of ["plugs", "areas"]) this.shadowRoot.getElementById(`${id}pick`).textContent = "";
+      this._picker = null;
+      this._adding = this._adding === kind ? "" : kind;
+      if (!this._adding) return;
+      const picker = document.createElement("ha-form");
+      picker.hass = this._hass;
+      picker.data = { add: "" };
+      picker.computeLabel = () => this._t(kind === "plugs" ? "ed_add" : "ed_add_area");
+      picker.addEventListener("value-changed", (ev) => {
+        ev.stopPropagation();
+        const value = ev.detail.value && ev.detail.value.add;
+        if (!value) return;
+        if (kind === "plugs") this._addPlug(value);
+        else this._addArea(value);
+        this._adding = "";
+        this.shadowRoot.getElementById(`${kind}pick`).textContent = "";
+        this._picker = null;
+      });
+      this._picker = picker;
+      this._pickerSchema();
+      this.shadowRoot.getElementById(`${kind}pick`).appendChild(picker);
+    }
+
+    _pickerSchema() {
+      if (!this._picker) return;
+      if (this._adding === "areas") {
+        this._picker.schema = [{ name: "add", selector: { area: {} } }];
+        return;
+      }
+      const used = this._entities();
+      const offered = this._plugs.map((p) => p.entity_id).filter((id) => !used.includes(id));
+      const selector = { entity: { filter: { domain: "switch" } } };
+      if (this._listed) selector.entity.include_entities = offered.length ? offered : ["switch.none"];
+      this._picker.schema = [{ name: "add", selector }];
+    }
+
+    async _load() {
+      if (!this._hass) return;
+      try {
+        const result = await this._hass.callWS({ type: "plug_manager/list" });
+        this._plugs = result.plugs || [];
+        this._areas = result.areas || [];
+        this._listed = true;
+        this._error = "";
+        this._migrate();
+      } catch (err) {
+        this._error = translateError(err, (k) => this._t(k));
+      }
+      this._update();
+    }
+
+    _update() {
+      if (!this._ready) return;
+      const c = this._config;
+      this._formTop.data = { title: c.title };
+      this._formRest.data = { price: c.price, currency: c.currency, power_badge: !!c.power_badge, hide_help: !!c.hide_help };
+      this._pickerSchema();
+      this.shadowRoot.getElementById("err").textContent = this._error;
+      this._renderLists();
+    }
+
+    _areaId(value) {
+      const wanted = String(value || "").trim().toLowerCase();
+      const found = this._areas.find((a) => a.id.toLowerCase() === wanted || (a.name || "").trim().toLowerCase() === wanted);
+      return found ? found.id : String(value);
+    }
+
+    _areaName(id) {
+      const found = this._areas.find((a) => a.id === id);
+      if (found) return found.name;
+      const area = this._hass && this._hass.areas && this._hass.areas[id];
+      return area && area.name ? area.name : id;
+    }
+
+    // Cards made before this editor are converted once: the single `area` becomes the `areas`
+    // list, and a card without any list takes over what it showed (shared plugs, their locks).
+    _migrate() {
+      const c = this._config;
+      const next = Object.assign({}, c);
+      let changed = !c.card_id;
+      if (c.area) {
+        const areas = this._list("areas");
+        const id = this._areaId(c.area);
+        if (!areas.includes(id)) areas.push(id);
+        next.areas = areas;
+        delete next.area;
+        changed = true;
+      }
+      const legacy = ["version", "entities", "locked_entities", "guard_entities"].every((key) => !(key in c));
+      if (legacy) {
+        const wanted = (next.areas || []).map((id) => String(id).toLowerCase());
+        const shared = this._plugs.filter(
+          (p) => !p.is_new && p.visible && (!wanted.length || wanted.includes((p.area_id || "").toLowerCase())),
+        );
+        next.version = 2;
+        next.entities = shared.map((p) => p.entity_id);
+        next.locked_entities = shared.filter((p) => p.locked).map((p) => p.entity_id);
+        next.guard_entities = shared.filter((p) => p.guard).map((p) => p.entity_id);
+        changed = true;
+      }
+      if (changed) this._emit(next);
+    }
+
+    _entities() {
+      return this._list("entities");
+    }
+
+    _list(key) {
+      const list = this._config[key];
+      return Array.isArray(list) ? list.filter((id) => typeof id === "string") : [];
+    }
+
+    _emit(config, redraw = true) {
+      if (!config.card_id) config.card_id = newCardId();
+      if (!config.version) config.version = 2;
+      for (const key of ["entities", "locked_entities", "guard_entities", "areas"]) {
+        if (!Array.isArray(config[key])) config[key] = [];
+      }
+      this._config = config;
+      this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+      if (redraw) this._update();
+    }
+
+    _addPlug(entityId) {
+      const entities = this._entities();
+      if (entities.includes(entityId)) return;
+      this._emit(Object.assign({}, this._config, { entities: [...entities, entityId] }));
+    }
+
+    _addArea(areaId) {
+      const areas = this._list("areas");
+      if (areas.includes(areaId)) return;
+      this._emit(Object.assign({}, this._config, { areas: [...areas, areaId] }));
+    }
+
+    _removeArea(areaId) {
+      this._emit(Object.assign({}, this._config, { areas: this._list("areas").filter((id) => id !== areaId) }));
+    }
+
+    _removePlug(entityId) {
+      // Removing a plug also lifts its lock and protection from this card.
+      const without = (key) => this._list(key).filter((id) => id !== entityId);
+      this._open.delete(entityId);
+      delete this._drafts[entityId];
+      const prune = (key) => {
+        const map = Object.assign({}, this._config[key]);
+        delete map[entityId];
+        return map;
+      };
+      this._emit(
+        Object.assign({}, this._config, {
+          names: prune("names"),
+          rooms: prune("rooms"),
+          entities: without("entities"),
+          locked_entities: without("locked_entities"),
+          guard_entities: without("guard_entities"),
+        }),
+      );
+    }
+
+    _setFlag(entityId, key, on) {
+      const list = this._list(key).filter((id) => id !== entityId);
+      if (on) list.push(entityId);
+      return list;
+    }
+
+    _plugFor(entityId) {
+      return this._plugs.find((p) => p.entity_id === entityId);
+    }
+
+    _renderLists() {
+      const focused = this.shadowRoot.activeElement;
+      if (!(focused && focused.dataset && focused.dataset.act === "name")) {
+        // do not disturb typing
+        this.shadowRoot.getElementById("plugslist").innerHTML = this._entities().map((id) => this._rowHtml(id)).join("");
+      }
+      this.shadowRoot.getElementById("areaslist").innerHTML = this._list("areas")
+        .map(
+          (id) => `<div class="row"><div class="rhead">
+            <div class="ricon"><ha-icon icon="mdi:texture-box"></ha-icon></div>
+            <div class="rname"><b>${esc(this._areaName(id))}</b></div>
+            <button type="button" class="icon x" data-act="remove-area" data-eid="${esc(id)}" aria-label="${esc(this._t("ed_remove_area"))}" title="${esc(this._t("ed_remove_area"))}">${EDITOR_ICON.close}</button>
+          </div></div>`,
+        )
+        .join("");
+    }
+
+    _roomName(entityId, plug) {
+      const id = (this._config.rooms || {})[entityId];
+      return id ? this._areaName(id) : plug.area;
+    }
+
+    _rowHtml(entityId) {
+      const plug = this._plugFor(entityId);
+      const open = this._open.has(entityId);
+      const eid = esc(entityId);
+      const name = plug ? (this._config.names || {})[entityId] || plug.name : entityId;
+      const state = this._hass && this._hass.states && this._hass.states[entityId];
+      const icon = (state && state.attributes && state.attributes.icon) || "mdi:power-socket-eu";
+      let sub = entityId;
+      if (plug) sub = this._roomName(entityId, plug) || entityId;
+      else if (this._listed) sub = this._t("ed_missing");
+      const warn = !plug && this._listed ? " warn" : "";
+      const toggleLabel = this._t(open ? "ed_collapse" : "ed_expand");
+      return `<div class="row" data-eid="${eid}">
+        <div class="rhead">
+          <div class="ricon"><ha-icon icon="${esc(icon)}"></ha-icon></div>
+          <div class="rname"><b>${esc(name)}</b><small class="${warn}">${esc(sub)}</small></div>
+          <button type="button" class="icon ${open ? "open" : ""}" data-act="toggle" data-eid="${eid}" aria-expanded="${open}" aria-label="${esc(toggleLabel)}" title="${esc(toggleLabel)}">${EDITOR_ICON.chevron}</button>
+          <button type="button" class="icon x" data-act="remove" data-eid="${eid}" aria-label="${esc(this._t("ed_remove"))}" title="${esc(this._t("ed_remove"))}">${EDITOR_ICON.close}</button>
+        </div>
+        ${open ? this._moreHtml(entityId, plug) : ""}
+      </div>`;
+    }
+
+    _moreHtml(entityId, plug) {
+      const eid = esc(entityId);
+      const guard = this._list("guard_entities").includes(entityId);
+      const locked = guard || this._list("locked_entities").includes(entityId);
+      let extra = "";
+      if (plug) {
+        const names = this._config.names || {};
+        const rooms = this._config.rooms || {};
+        const draft = this._drafts[entityId];
+        const shown = draft !== undefined ? draft : names[entityId] || plug.name;
+        const chosen = rooms[entityId] || "";
+        const options =
+          `<option value="" ${chosen ? "" : "selected"}>${esc(this._t("ed_room_default"))}</option>` +
+          this._areas
+            .map((a) => `<option value="${esc(a.id)}" ${a.id === chosen ? "selected" : ""}>${esc(a.name)}</option>`)
+            .join("");
+        extra = `<div class="field"><span>${esc(this._t("name"))}</span>
+            <div class="inline"><input type="text" maxlength="64" value="${esc(shown)}" placeholder="${esc(plug.name)}" data-act="name" data-eid="${eid}">
+            <button type="button" class="btn" data-act="rename" data-eid="${eid}">${esc(this._t("save"))}</button></div>
+            <p class="help">${esc(this._t("rename_hint"))}</p></div>
+          <div class="field"><span>${esc(this._t("room"))}</span><select data-act="room" data-eid="${eid}">${options}</select>
+            <p class="help">${esc(this._t("ed_room_help"))}</p></div>`;
+      }
+      return `<div class="more">
+        ${extra}
+        <label class="chk"><input type="checkbox" data-act="lock" data-eid="${eid}" ${locked ? "checked" : ""} ${guard ? "disabled" : ""}>
+          <span><b>${esc(this._t("ed_lock"))}</b><small>${esc(this._t("ed_lock_help"))}</small></span></label>
+        <label class="chk"><input type="checkbox" data-act="guard" data-eid="${eid}" ${guard ? "checked" : ""}>
+          <span><b>${esc(this._t("ed_guard"))}</b><small>${esc(this._t("ed_guard_help"))}</small></span></label>
+      </div>`;
+    }
+
+    _onClick(ev) {
+      const add = ev.target.closest("[data-add]");
+      if (add) {
+        this._showPicker(add.dataset.add);
+        return;
+      }
+      const el = ev.target.closest("[data-act]");
+      if (!el) return;
+      const id = el.dataset.eid;
+      switch (el.dataset.act) {
+        case "toggle":
+          if (this._open.has(id)) this._open.delete(id);
+          else this._open.add(id);
+          this._renderLists();
+          break;
+        case "remove":
+          this._removePlug(id);
+          break;
+        case "remove-area":
+          this._removeArea(id);
+          break;
+        case "rename": {
+          const input = el.parentElement.querySelector("input");
+          this._rename(id, input ? input.value : "");
+          break;
+        }
+        default:
+      }
+    }
+
+    _onChange(ev) {
+      const el = ev.target;
+      const id = el.dataset && el.dataset.eid;
+      if (!id) return;
+      if (el.dataset.act === "lock") {
+        this._emit(Object.assign({}, this._config, { locked_entities: this._setFlag(id, "locked_entities", el.checked) }));
+      } else if (el.dataset.act === "guard") {
+        // Protected plugs are locked as well; unticking protection keeps the lock.
+        const config = Object.assign({}, this._config, { guard_entities: this._setFlag(id, "guard_entities", el.checked) });
+        if (el.checked) config.locked_entities = this._setFlag(id, "locked_entities", true);
+        this._emit(config);
+      } else if (el.dataset.act === "room") {
+        this._setRoom(id, el.value);
+      } else if (el.dataset.act === "name") {
+        this._rename(id, el.value);
+      }
+    }
+
+    // Name and room are stored in this card's configuration; Home Assistant is not touched.
+    _rename(entityId, value) {
+      const plug = this._plugFor(entityId);
+      if (!plug) return;
+      const name = String(value || "").trim();
+      const names = Object.assign({}, this._config.names);
+      if (name && name !== plug.name) names[entityId] = name;
+      else delete names[entityId];
+      delete this._drafts[entityId];
+      this._emit(Object.assign({}, this._config, { names }), false);
+      const title = this.shadowRoot.querySelector(`.row[data-eid="${CSS.escape(entityId)}"] .rname b`);
+      if (title) title.textContent = names[entityId] || plug.name;
+    }
+
+    _setRoom(entityId, areaId) {
+      const rooms = Object.assign({}, this._config.rooms);
+      if (areaId) rooms[entityId] = areaId;
+      else delete rooms[entityId];
+      this._emit(Object.assign({}, this._config, { rooms }), false);
+      const plug = this._plugFor(entityId);
+      const sub = this.shadowRoot.querySelector(`.row[data-eid="${CSS.escape(entityId)}"] .rname small`);
+      if (sub && plug) sub.textContent = this._roomName(entityId, plug) || entityId;
+    }
+  }
+
+  customElements.define(EDITOR_TAG, PlugManagerCardEditor);
+
   customElements.define(CARD_TAG, PlugManagerCard);
-  window.customCards = window.customCards || [];
-  window.customCards.push({
-    type: CARD_TAG,
-    name: "Plug Manager",
-    description: "Family-friendly plug card: switch, rename and schedule shared plugs, admins manage them behind the gear icon.",
-    preview: true,
-    documentationURL: "https://github.com/ESDN83/ha-plug-manager",
-    getEntitySuggestion,
-  });
+  // The card picker shows the description, so it is added once the texts are loaded.
+  const registerCard = () => {
+    const lang = langCode(document.documentElement.lang);
+    const text = (I18N[lang] && I18N[lang].card_description) || (I18N.en && I18N.en.card_description) || "";
+    window.customCards = window.customCards || [];
+    window.customCards.push({
+      type: CARD_TAG,
+      name: "Plug Manager",
+      description: text,
+      preview: true,
+      documentationURL: "https://github.com/ESDN83/ha-plug-manager",
+      getEntitySuggestion,
+    });
+  };
+  Promise.all([loadLang("en"), loadLang(document.documentElement.lang)]).then(registerCard, registerCard);
   console.info(`%c PLUG-MANAGER-CARD %c ${CARD_VERSION} `, "color:#fff;background:#1f5fd1;font-weight:700", "color:#1f5fd1");
 })();

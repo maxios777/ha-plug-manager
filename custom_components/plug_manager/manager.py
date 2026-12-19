@@ -6,8 +6,15 @@ import asyncio
 from collections import defaultdict, deque
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta
+import json
 import logging
+from pathlib import Path
+import re
 from typing import Any, Callable
+from zoneinfo import ZoneInfo
+
+import astral
+import astral.sun
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Context, Event, HomeAssistant, callback
@@ -24,7 +31,6 @@ from homeassistant.helpers.event import (
     async_track_time_change,
 )
 from homeassistant.helpers.start import async_at_started
-from homeassistant.helpers.sun import get_astral_location
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -37,11 +43,21 @@ AVAILABLE_STATES = ("on", "off")
 # How often the "last seen" timestamp is written while nothing else changes.
 LAST_SEEN_INTERVAL = timedelta(minutes=5)
 
-GUARD_TEXT = {
-    "en": "“{name}” was switched off although it is protected. Plug Manager switched it back on.",
-    "de": "„{name}“ wurde ausgeschaltet, obwohl die Steckdose geschützt ist. "
-    "Plug Manager hat sie wieder eingeschaltet.",
-}
+GUARD_TEXT_EN = "“{name}” was switched off although it is protected. Plug Manager switched it back on."
+TRANSLATIONS_DIR = Path(__file__).parent / "translations"
+
+
+def _load_guard_text(language: str) -> str:
+    """Read the notification text of one language from translations/<language>.json."""
+    for code in (language, "en"):
+        try:
+            with (TRANSLATIONS_DIR / f"{code}.json").open(encoding="utf-8") as file:
+                text = json.load(file).get("common", {}).get("guard_notice")
+        except (OSError, ValueError):
+            continue
+        if isinstance(text, str) and text:
+            return text
+    return GUARD_TEXT_EN
 
 
 def _default_conf() -> dict[str, Any]:
@@ -63,7 +79,8 @@ def _device_class(entry: er.RegistryEntry) -> str | None:
 
 
 def _is_candidate(entry: er.RegistryEntry) -> bool:
-    return logic.is_candidate(
+    # Hidden entities are not offered, shown or controlled by Plug Manager.
+    return entry.hidden_by is None and logic.is_candidate(
         entry.domain,
         entry.platform,
         entry.entity_category is not None,
@@ -79,6 +96,8 @@ class PlugManager:
         self.hass = hass
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._conf: dict[str, dict[str, Any]] = {}
+        # Which card locks or protects which plug: {card_id: {plug_id: "locked" | "guard"}}.
+        self._claims: dict[str, dict[str, str]] = {}
         self._listeners: set[Callable[[], None]] = set()
         self._unsubs: list[CALLBACK_TYPE] = []
         self._guard_unsub: CALLBACK_TYPE | None = None
@@ -104,6 +123,13 @@ class PlugManager:
         for plug_id, action in (data.get("pending") or {}).items():
             if action in AVAILABLE_STATES:
                 self._pending[plug_id] = action
+        for card_id, claims in (data.get("claims") or {}).items():
+            if isinstance(claims, dict):
+                self._claims[card_id] = {
+                    plug_id: kind
+                    for plug_id, kind in claims.items()
+                    if kind in ("locked", "guard")
+                }
         for plug_id, stored in (data.get("plugs") or {}).items():
             conf = _default_conf()
             conf.update({k: v for k, v in stored.items() if k in conf})
@@ -176,6 +202,7 @@ class PlugManager:
         return {
             "plugs": deepcopy(self._conf),
             "pending": dict(self._pending),
+            "claims": deepcopy(self._claims),
             "last_seen": self._last_seen.isoformat() if self._last_seen else None,
         }
 
@@ -408,6 +435,29 @@ class PlugManager:
         self._async_notify()
 
     @callback
+    def async_set_claims(self, card_id: str, claims: dict[str, str]) -> None:
+        """Remember which plugs a card locks or protects (admins only, checked by the caller).
+
+        A plug stays locked/protected as long as at least one card asks for it; once the last
+        card drops it, the lock and the protection are removed.
+        """
+        previous = self._claims.get(card_id, {})
+        if previous == claims:
+            return
+        if claims:
+            self._claims[card_id] = dict(claims)
+        else:
+            self._claims.pop(card_id, None)
+        for plug_id in set(previous) | set(claims):
+            kinds = {card_claims.get(plug_id) for card_claims in self._claims.values()} - {None}
+            conf = self._conf.setdefault(plug_id, _default_conf())
+            conf["locked"] = bool(kinds)
+            conf["guard"] = "guard" in kinds
+        self._async_save()
+        self._async_update_guard()
+        self._async_notify()
+
+    @callback
     def async_set_schedule(self, plug_id: str, schedule: Any) -> None:
         """Store a new schedule. Raises ValueError for invalid input."""
         validated = logic.validate_schedule(schedule)
@@ -419,56 +469,11 @@ class PlugManager:
         self._async_save()
         self._async_notify()
 
-    @callback
-    def async_rename(self, plug_id: str, name: str) -> None:
-        """Rename a plug. Only the displayed name changes, never the entity ID.
-
-        A device with a single plug is renamed as a whole (its sensors follow),
-        a plug on a power strip gets its own entity name.
-        """
-        name = name.strip()
-        if not name:
-            raise ValueError("name must not be empty")
-        item = self._async_find(plug_id)
-        if item is None:
-            raise HomeAssistantError("plug not found")
-        entry: er.RegistryEntry = item["entry"]
-        device: dr.DeviceEntry | None = item["device"]
-        if item["single"] and device is not None and entry.name is None and entry.original_name is None:
-            dr.async_get(self.hass).async_update_device(device.id, name_by_user=name)
-        else:
-            er.async_get(self.hass).async_update_entity(entry.entity_id, name=name)
-        self._async_notify()
-
-    @callback
-    def async_set_area(self, plug_id: str, area_id: str | None) -> None:
-        """Move a plug to another room (area). Entity and device IDs stay the same.
-
-        The room belongs to the device, so its sensors move along; on a power strip
-        this moves the whole strip. A room set directly on the switch entity is
-        cleared so the plug follows its device.
-        """
-        if area_id is not None and ar.async_get(self.hass).async_get_area(area_id) is None:
-            raise ValueError(f"unknown area: {area_id}")
-        item = self._async_find(plug_id)
-        if item is None:
-            raise HomeAssistantError("plug not found")
-        entry: er.RegistryEntry = item["entry"]
-        device: dr.DeviceEntry | None = item["device"]
-        ent_reg = er.async_get(self.hass)
-        if device is not None:
-            dr.async_get(self.hass).async_update_device(device.id, area_id=area_id)
-            if entry.area_id is not None and entry.area_id != area_id:
-                ent_reg.async_update_entity(entry.entity_id, area_id=None)
-        else:
-            ent_reg.async_update_entity(entry.entity_id, area_id=area_id)
-        self._async_notify()
-
     async def async_switch(self, plug_id: str, turn_on: bool, context: Context) -> None:
         """Switch a plug on or off."""
         entry = er.async_get(self.hass).async_get(plug_id)
         if entry is None:
-            raise HomeAssistantError("plug not found")
+            raise HomeAssistantError("plug_not_found")
         await self._async_call_switch(entry.entity_id, turn_on, context, raise_errors=True)
 
     async def async_set_option(
@@ -477,13 +482,13 @@ class PlugManager:
         """Set the power-on behaviour or the LED of a plug."""
         item = self._async_find(plug_id)
         if item is None:
-            raise HomeAssistantError("plug not found")
+            raise HomeAssistantError("plug_not_found")
         related = item["related"]
         if option == "restore":
             entity_id = related.get("restore")
             state = self.hass.states.get(entity_id) if entity_id else None
             if state is None:
-                raise HomeAssistantError("this plug has no power-on setting")
+                raise HomeAssistantError("no_power_on_setting")
             mapping = logic.map_restore_options(state.attributes.get("options") or [])
             if value not in mapping:
                 raise ValueError(f"unsupported value: {value}")
@@ -497,7 +502,7 @@ class PlugManager:
         elif option == "led":
             entity_id = related.get("led")
             if not entity_id:
-                raise HomeAssistantError("this plug has no LED setting")
+                raise HomeAssistantError("no_led_setting")
             await self.hass.services.async_call(
                 "switch",
                 "turn_on" if value else "turn_off",
@@ -537,9 +542,11 @@ class PlugManager:
             self._sun_cache.clear()
         result: time | None
         try:
-            location, elevation = get_astral_location(self.hass)
-            # local=True: the sunset of this local day, also where it falls on the next UTC day.
-            at = getattr(location, event)(date=day, local=True, observer_elevation=elevation)
+            # Built from the HA config instead of the deprecated get_astral_location helper.
+            # tzinfo: the sunset of this local day, also where it falls on the next UTC day.
+            config = self.hass.config
+            observer = astral.Observer(config.latitude, config.longitude, config.elevation)
+            at = getattr(astral.sun, event)(observer, day, tzinfo=ZoneInfo(str(config.time_zone)))
         except ValueError:
             result = None
         else:
@@ -700,13 +707,14 @@ class PlugManager:
         context = Context()
         self._own_contexts.append(context.id)
         await self._async_call_switch(entity_id, True, context)
-        language = "de" if (self.hass.config.language or "").startswith("de") else "en"
+        language = re.sub(r"[^a-z]", "", (self.hass.config.language or "en").split("-")[0].lower()) or "en"
+        text = await self.hass.async_add_executor_job(_load_guard_text, language)
         await self.hass.services.async_call(
             "persistent_notification",
             "create",
             {
                 "title": "Plug Manager",
-                "message": GUARD_TEXT[language].format(name=name),
+                "message": text.format(name=name),
                 "notification_id": f"plug_manager_guard_{entity_id}",
             },
         )
