@@ -147,6 +147,8 @@
     "timer_due": "Zeit abgelaufen. Die Steckdose schaltet, sobald sie erreichbar ist.",
     "timer_zero": "Gib eine Zeit größer als null ein.",
     "err_plug_unavailable": "Die Steckdose ist gerade nicht verfügbar.",
-    "err_invalid_timer": "Ungültige Timer-Zeit."
+    "err_invalid_timer": "Ungültige Timer-Zeit.",
+    "sec_collapse": "Einklappen",
+    "sec_expand": "Ausklappen"
   }
 }

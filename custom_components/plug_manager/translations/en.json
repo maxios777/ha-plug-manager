@@ -147,6 +147,8 @@
     "timer_due": "Time is up. The plug switches as soon as it is reachable.",
     "timer_zero": "Enter a time greater than zero.",
     "err_plug_unavailable": "The plug is not available right now.",
-    "err_invalid_timer": "Invalid timer time."
+    "err_invalid_timer": "Invalid timer time.",
+    "sec_collapse": "Collapse",
+    "sec_expand": "Expand"
   }
 }

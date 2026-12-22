@@ -152,6 +152,24 @@
   }
   const errText = (err) => (err && (err.message || err.code)) || String(err);
 
+  // Folded sections are remembered in this browser (localStorage may be unavailable).
+  const COLLAPSED_KEY = "plug-manager-collapsed";
+  const loadCollapsed = () => {
+    try {
+      const data = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || "{}");
+      return { timer: !!data.timer, schedule: !!data.schedule };
+    } catch (err) {
+      return { timer: false, schedule: false };
+    }
+  };
+  const saveCollapsed = (state) => {
+    try {
+      localStorage.setItem(COLLAPSED_KEY, JSON.stringify(state));
+    } catch (err) {
+      // not remembered, still works
+    }
+  };
+
   // Remaining time of a countdown as H:MM:SS.
   const fmtLeft = (ms) => {
     const total = Math.max(0, Math.floor(ms / 1000));
@@ -319,7 +337,12 @@
     .sec { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
     .sec + .sec { border-top: 1px solid var(--pm-border); }
     .sec-head { display: flex; align-items: center; gap: 8px; min-height: 32px; }
-    .sec-head h3 { font-size: 0.95rem; font-weight: 700; flex: 1; }
+    .sec-head h3 { font-size: 0.95rem; font-weight: 700; flex: 1; min-width: 0; }
+    .sec-title { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0; border: 0; background: none;
+      color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .sec-title > span:first-of-type { flex: 1; min-width: 0; }
+    .sec-chev { display: flex; color: var(--pm-muted); transition: transform 0.15s; }
+    .sec-chev.open { transform: rotate(180deg); }
     .badge { font-size: 0.75rem; color: var(--pm-muted); }
     .badge.err { color: var(--pm-danger); }
     .lbl { font-size: 0.75rem; font-weight: 600; color: var(--pm-muted); }
@@ -398,6 +421,7 @@
       this._saveTimers = {};
       this._saveState = {};
       this._timerDraft = {}; // hours/minutes typed for the countdown timer, per plug
+      this._collapsed = loadCollapsed(); // which sections (timer, schedule) are folded, kept per browser
       this._timerMsg = {};
       this._charts = {};
       this._range = {};
@@ -970,6 +994,13 @@
       return `<div class="detail ${two}"><div class="col col-a">${colA}</div>${colB ? `<div class="col col-b">${colB}</div>` : ""}</div>`;
     }
 
+    // Title of a section; pressing it folds or unfolds that section only.
+    _secTitle(sec, icon, title) {
+      const open = !this._collapsed[sec];
+      const label = this._t(open ? "sec_collapse" : "sec_expand");
+      return `<h3><button class="sec-title" data-action="sec-toggle" data-sec="${sec}" aria-expanded="${open}" aria-label="${esc(label + ": " + title)}" title="${esc(label)}">${icon}<span>${esc(title)}</span><span class="sec-chev ${open ? "open" : ""}">${ICON.down}</span></button></h3>`;
+    }
+
     // ---------------- countdown timer ----------------
 
     _timerValue(plug) {
@@ -990,12 +1021,13 @@
       const countdown = plug.countdown || {};
       const active = !!countdown.end;
       const value = this._timerValue(plug);
+      const open = !this._collapsed.timer;
       const field = (name, val, max, unit) =>
         `<label class="tfield"><input class="input tnum" type="text" inputmode="numeric" maxlength="2" value="${esc(val)}" data-action="timer-${name}" data-id="${id}" data-max="${max}" aria-label="${esc(this._t(unit))}" ${active ? "disabled" : ""}><span class="muted small">${esc(this._t(unit))}</span></label>`;
       return `<div class="sec" data-key="timer">
-        <div class="sec-head">${ICON.timer}<h3>${esc(this._t("timer"))}</h3>${this._switchHtml(active, "timer-toggle", plug.id, this._t("timer_active"))}</div>
-        <div class="timer-row">${field("h", value.h, 99, "timer_hours")}<span class="tcolon" aria-hidden="true">:</span>${field("m", value.m, 59, "timer_minutes")}</div>
-        ${this._timerStatusHtml(plug, countdown)}
+        <div class="sec-head">${this._secTitle("timer", ICON.timer, this._t("timer"))}${this._switchHtml(active, "timer-toggle", plug.id, this._t("timer_active"))}</div>
+        ${open ? `<div class="timer-row">${field("h", value.h, 99, "timer_hours")}<span class="tcolon" aria-hidden="true">:</span>${field("m", value.m, 59, "timer_minutes")}</div>` : ""}
+        ${open || active ? this._timerStatusHtml(plug, countdown) : ""}
       </div>`;
     }
 
@@ -1163,13 +1195,17 @@
           </div>`
         : "";
       return `<div class="sec" data-key="schedule">
-        <div class="sec-head">${ICON.clock}<h3>${esc(this._t("schedule"))}</h3>${badge}${this._switchHtml(schedule.enabled, "sched-enabled", plug.id, this._t("schedule_active"))}</div>
-        ${problem}
+        <div class="sec-head">${this._secTitle("schedule", ICON.clock, this._t("schedule"))}${badge}${this._switchHtml(schedule.enabled, "sched-enabled", plug.id, this._t("schedule_active"))}</div>
+        ${
+          this._collapsed.schedule
+            ? ""
+            : `${problem}
         ${schedule.slots.length ? "" : `<p class="muted">${esc(this._t("no_times"))}</p>`}
         <div class="slots ${schedule.enabled ? "" : "dim"}">${slots}</div>
         <button class="btn dashed" data-action="slot-add" data-id="${id}">${ICON.plus}<span>${esc(this._t("add_time"))}</span></button>
         <label class="check"><input type="checkbox" data-action="period-toggle" data-id="${id}" ${period.enabled ? "checked" : ""}><span>${esc(this._t("period"))}</span></label>
-        ${periodFields}
+        ${periodFields}`
+        }
       </div>`;
     }
 
@@ -1303,6 +1339,14 @@
         case "switch":
           this._switch(id);
           return;
+        case "sec-toggle": {
+          const sec = el.dataset.sec;
+          if (sec === "timer" || sec === "schedule") {
+            this._collapsed[sec] = !this._collapsed[sec];
+            saveCollapsed(this._collapsed);
+          }
+          break;
+        }
         case "timer-toggle":
           this._toggleTimer(id);
           return;
