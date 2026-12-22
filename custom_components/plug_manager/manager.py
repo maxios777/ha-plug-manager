@@ -538,8 +538,12 @@ class PlugManager:
         if end <= dt_util.utcnow():
             self._async_countdown_due(plug_id)
             return
+        @callback
+        def _countdown_finished(_now: datetime) -> None:
+            self._async_countdown_due(plug_id)
+
         self._countdown_unsubs[plug_id] = async_track_point_in_utc_time(
-            self.hass, lambda _now, plug_id=plug_id: self._async_countdown_due(plug_id), end
+            self.hass, _countdown_finished, end
         )
 
     @callback
@@ -694,11 +698,8 @@ class PlugManager:
             context = Context()
             self._own_contexts.append(context.id)
             _LOGGER.debug("Timer: switching %s %s", entry.entity_id, action)
-            self.hass.add_job(
-                self._async_call_switch,
-                entry.entity_id,
-                action == "on",
-                context,
+            self.hass.async_create_task(
+                self._async_call_switch(entry.entity_id, action == "on", context)
             )
             fired = True
         self._last_seen = now
