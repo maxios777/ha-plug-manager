@@ -27,6 +27,7 @@ from homeassistant.helpers import (
 )
 from homeassistant.helpers.event import (
     async_call_later,
+    async_track_point_in_utc_time,
     async_track_state_change_event,
     async_track_time_change,
 )
@@ -67,6 +68,7 @@ def _default_conf() -> dict[str, Any]:
         "locked": False,
         "guard": False,
         "schedule": logic.default_schedule(),
+        "countdown": logic.default_countdown(),
     }
 
 
@@ -110,6 +112,8 @@ class PlugManager:
         self._last_seen_saved: datetime | None = None
         self._watch_unsub: CALLBACK_TYPE | None = None
         self._sun_cache: dict[tuple[Any, ...], time | None] = {}
+        # Running countdown timers: {plug_id: unsubscribe of the end-of-countdown callback}.
+        self._countdown_unsubs: dict[str, CALLBACK_TYPE] = {}
 
     # ------------------------------------------------------------------
     # Lifecycle and storage
@@ -168,6 +172,9 @@ class PlugManager:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        for unsub in self._countdown_unsubs.values():
+            unsub()
+        self._countdown_unsubs.clear()
         for attr in ("_guard_unsub", "_notify_unsub", "_watch_unsub"):
             if unsub := getattr(self, attr):
                 unsub()
@@ -194,6 +201,9 @@ class PlugManager:
                     self._pending[plug_id] = action
         self._last_seen = now
         self._last_seen_saved = now
+        for plug_id, conf in list(self._conf.items()):
+            if conf["countdown"]["end"]:
+                self._async_schedule_countdown(plug_id)
         self._async_save()
         self._async_update_watch()
         self._async_apply_pending()
@@ -358,6 +368,9 @@ class PlugManager:
             "related": item["related"],
             "restore_options": restore_options,
             "schedule": conf["schedule"],
+            "countdown": {
+                key: conf["countdown"][key] for key in ("minutes", "end", "action", "due")
+            },
             "next": logic.next_action(conf["schedule"], now, self._sun),
             "pending": self._pending.get(entry.id),
         }
@@ -469,6 +482,94 @@ class PlugManager:
         self._async_save()
         self._async_notify()
 
+    @callback
+    def async_set_countdown(self, plug_id: str, minutes: Any, enabled: bool | None) -> None:
+        """Remember the duration and start (True) or stop (False) the countdown of a plug.
+
+        When it runs out the plug is switched the other way: a plug that is on at the start is
+        switched off, one that is off is switched on. Raises ValueError for a bad duration.
+        """
+        minutes = logic.validate_countdown_minutes(minutes)
+        entry = er.async_get(self.hass).async_get(plug_id)
+        if entry is None:
+            raise HomeAssistantError("plug_not_found")
+        conf = self._conf.setdefault(plug_id, _default_conf())
+        countdown = conf["countdown"]
+        if enabled:
+            state = self.hass.states.get(entry.entity_id)
+            if state is None or state.state not in AVAILABLE_STATES:
+                raise HomeAssistantError("plug_unavailable")
+            countdown.update(
+                minutes=minutes,
+                end=(dt_util.utcnow() + timedelta(minutes=minutes)).isoformat(),
+                action="off" if state.state == "on" else "on",
+                due=False,
+            )
+            self._async_schedule_countdown(plug_id)
+        else:
+            countdown["minutes"] = minutes
+            if enabled is False:
+                self._async_cancel_countdown(plug_id)
+        self._async_save()
+        self._async_notify()
+
+    @callback
+    def _async_cancel_countdown(self, plug_id: str) -> None:
+        """Forget a running countdown (and a catch-up that was waiting for it)."""
+        if unsub := self._countdown_unsubs.pop(plug_id, None):
+            unsub()
+        conf = self._conf.get(plug_id)
+        if conf is None:
+            return
+        countdown = conf["countdown"]
+        if countdown["due"] and self._pending.pop(plug_id, None) is not None:
+            self._async_update_watch()
+        countdown.update(end=None, action=None, due=False)
+
+    @callback
+    def _async_schedule_countdown(self, plug_id: str) -> None:
+        """(Re)arm the callback that fires when the countdown of a plug ends."""
+        if unsub := self._countdown_unsubs.pop(plug_id, None):
+            unsub()
+        countdown = self._conf[plug_id]["countdown"]
+        if not countdown["end"] or countdown["due"]:
+            return
+        end = datetime.fromisoformat(countdown["end"])
+        if end <= dt_util.utcnow():
+            self._async_countdown_due(plug_id)
+            return
+        self._countdown_unsubs[plug_id] = async_track_point_in_utc_time(
+            self.hass, lambda _now, plug_id=plug_id: self._async_countdown_due(plug_id), end
+        )
+
+    @callback
+    def _async_countdown_due(self, plug_id: str) -> None:
+        """The countdown ran out: switch the plug, or catch up once it is reachable again."""
+        if unsub := self._countdown_unsubs.pop(plug_id, None):
+            unsub()
+        conf = self._conf.get(plug_id)
+        entry = er.async_get(self.hass).async_get(plug_id)
+        if conf is None or not conf["countdown"]["end"]:
+            return
+        countdown = conf["countdown"]
+        action = countdown["action"]
+        if entry is None or entry.disabled_by is not None:
+            countdown.update(end=None, action=None, due=False)
+        else:
+            state = self.hass.states.get(entry.entity_id)
+            if state is None or state.state not in AVAILABLE_STATES:
+                _LOGGER.info("%s is unreachable, countdown action %s will be caught up", entry.entity_id, action)
+                countdown["due"] = True
+                self._pending[plug_id] = action
+                self._async_update_watch()
+            else:
+                countdown.update(end=None, action=None, due=False)
+                context = Context()
+                self._own_contexts.append(context.id)
+                self.hass.async_create_task(self._async_call_switch(entry.entity_id, action == "on", context))
+        self._async_save()
+        self._async_notify()
+
     async def async_switch(self, plug_id: str, turn_on: bool, context: Context) -> None:
         """Switch a plug on or off."""
         entry = er.async_get(self.hass).async_get(plug_id)
@@ -569,6 +670,10 @@ class PlugManager:
         ent_reg = er.async_get(self.hass)
         fired = False
         pending_changed = False
+        for plug_id, conf in list(self._conf.items()):
+            countdown = conf["countdown"]
+            if countdown["end"] and not countdown["due"] and datetime.fromisoformat(countdown["end"]) <= now:
+                self._async_countdown_due(plug_id)  # safety net, the exact callback normally fires first
         for plug_id, conf in self._conf.items():
             actions = logic.actions_at(conf["schedule"], today, hhmm, self._sun)
             if not actions:
@@ -645,7 +750,7 @@ class PlugManager:
                 continue
             entry = ent_reg.async_get(plug_id)
             conf = self._conf.get(plug_id)
-            if entry is None or conf is None or not conf["schedule"].get("enabled"):
+            if entry is None or conf is None or not (conf["schedule"].get("enabled") or conf["countdown"]["due"]):
                 del self._pending[plug_id]
                 changed = True
                 continue
@@ -654,6 +759,8 @@ class PlugManager:
                 continue
             del self._pending[plug_id]
             changed = True
+            if conf["countdown"]["due"]:
+                conf["countdown"].update(end=None, action=None, due=False)
             if state.state == action:
                 continue
             _LOGGER.info("Catching up missed timer action: switching %s %s", entry.entity_id, action)

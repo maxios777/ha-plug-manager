@@ -27,6 +27,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_configure,
         ws_claims,
         ws_schedule,
+        ws_countdown,
         ws_switch,
         ws_option,
     ):
@@ -156,6 +157,32 @@ def ws_schedule(
         manager.async_set_schedule(msg["plug_id"], msg["schedule"])
     except ValueError as err:
         connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "plug_manager/countdown",
+        vol.Required("plug_id"): str,
+        vol.Required("minutes"): int,
+        vol.Optional("enabled"): bool,
+    }
+)
+@callback
+def ws_countdown(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Remember the countdown duration of a plug and start or stop the countdown."""
+    if (manager := _checked_manager(hass, connection, msg)) is None:
+        return
+    try:
+        manager.async_set_countdown(msg["plug_id"], msg["minutes"], msg.get("enabled"))
+    except ValueError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
+        return
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_HOME_ASSISTANT_ERROR, str(err))
         return
     connection.send_result(msg["id"])
 

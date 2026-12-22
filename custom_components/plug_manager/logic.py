@@ -221,6 +221,43 @@ def map_restore_options(options: list[Any]) -> dict[str, str]:
 # --------------------------------------------------------------------------
 
 
+# One-off countdown timer: "switch the plug the other way after N minutes".
+MAX_COUNTDOWN_MINUTES = 99 * 60 + 59
+DEFAULT_COUNTDOWN_MINUTES = 30
+
+
+def default_countdown() -> dict[str, Any]:
+    """Countdown settings of a plug: the remembered duration and, while running, the end."""
+    return {"minutes": DEFAULT_COUNTDOWN_MINUTES, "end": None, "action": None, "due": False}
+
+
+def validate_countdown_minutes(value: Any) -> int:
+    """Return the duration in minutes or raise ValueError."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_COUNTDOWN_MINUTES:
+        raise ValueError("invalid_timer")
+    return value
+
+
+def clean_countdown(raw: Any) -> dict[str, Any]:
+    """Make stored countdown data safe: drop anything that is not valid."""
+    result = default_countdown()
+    if not isinstance(raw, dict):
+        return result
+    try:
+        result["minutes"] = validate_countdown_minutes(raw.get("minutes"))
+    except ValueError:
+        pass
+    end = raw.get("end")
+    if raw.get("action") in ("on", "off") and isinstance(end, str):
+        try:
+            parsed = datetime.fromisoformat(end)
+        except ValueError:
+            parsed = None
+        if parsed is not None and parsed.tzinfo is not None:
+            result.update(end=end, action=raw["action"], due=bool(raw.get("due")))
+    return result
+
+
 def default_schedule() -> dict[str, Any]:
     """Return an empty schedule."""
     return {"enabled": True, "slots": [], "period": {"enabled": False, "from": None, "to": None}}

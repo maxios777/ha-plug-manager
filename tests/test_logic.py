@@ -361,5 +361,42 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual(logic.map_restore_options(["power_on", "unknown"]), {})
 
 
+class CountdownTest(unittest.TestCase):
+    """The one-off countdown timer: valid durations and safe loading of stored data."""
+
+    def test_duration_limits(self):
+        self.assertEqual(logic.validate_countdown_minutes(1), 1)
+        self.assertEqual(logic.validate_countdown_minutes(90), 90)
+        self.assertEqual(logic.validate_countdown_minutes(99 * 60 + 59), 99 * 60 + 59)
+        for bad in (0, -5, 99 * 60 + 60, 1.5, "30", None, True):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                logic.validate_countdown_minutes(bad)
+
+    def test_defaults(self):
+        self.assertEqual(logic.default_countdown(), {"minutes": 30, "end": None, "action": None, "due": False})
+        self.assertEqual(logic.clean_countdown(None), logic.default_countdown())
+        self.assertEqual(logic.clean_countdown("junk"), logic.default_countdown())
+
+    def test_running_countdown_is_kept(self):
+        raw = {"minutes": 90, "end": "2026-12-22T14:05:00+00:00", "action": "off", "due": True}
+        self.assertEqual(logic.clean_countdown(raw), raw)
+
+    def test_bad_stored_data_is_dropped(self):
+        for raw in (
+            {"minutes": 90, "end": "not a date", "action": "off"},
+            {"minutes": 90, "end": "2026-12-22T14:05:00", "action": "off"},  # no time zone
+            {"minutes": 90, "end": "2026-12-22T14:05:00+00:00", "action": "toggle"},
+            {"minutes": 90, "end": 5, "action": "on"},
+        ):
+            with self.subTest(raw=raw):
+                cleaned = logic.clean_countdown(raw)
+                self.assertEqual((cleaned["end"], cleaned["action"], cleaned["due"]), (None, None, False))
+                self.assertEqual(cleaned["minutes"], 90)
+
+    def test_bad_minutes_fall_back_to_default(self):
+        self.assertEqual(logic.clean_countdown({"minutes": 0})["minutes"], 30)
+        self.assertEqual(logic.clean_countdown({"minutes": "x"})["minutes"], 30)
+
+
 if __name__ == "__main__":
     unittest.main()

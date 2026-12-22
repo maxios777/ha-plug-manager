@@ -1,0 +1,149 @@
+"""Flow tests of the countdown timer in manager.py with Home Assistant replaced by stand-ins.
+
+Run with:  python -m unittest discover -s tests -v
+"""
+
+from datetime import datetime, timedelta, timezone
+import importlib.util
+from pathlib import Path
+import sys
+import types
+import unittest
+from unittest.mock import MagicMock
+
+PKG = Path(__file__).resolve().parents[1] / "custom_components" / "plug_manager"
+
+
+class FakeError(Exception):
+    """Stand-in for HomeAssistantError."""
+
+
+def _load_manager(clock):
+    """Import manager.py with fake homeassistant modules; clock is a dict with 'now'."""
+    for name in ("astral", "astral.sun"):
+        sys.modules[name] = MagicMock()
+    ha = types.ModuleType("homeassistant")
+    mods = {"homeassistant": ha}
+    for name in (
+        "homeassistant.const",
+        "homeassistant.core",
+        "homeassistant.exceptions",
+        "homeassistant.helpers",
+        "homeassistant.helpers.event",
+        "homeassistant.helpers.start",
+        "homeassistant.helpers.storage",
+        "homeassistant.util",
+    ):
+        mods[name] = MagicMock()
+    mods["homeassistant.core"].callback = lambda func: func
+    mods["homeassistant.exceptions"].HomeAssistantError = FakeError
+    dt_util = MagicMock()
+    dt_util.utcnow = lambda: clock["now"]
+    dt_util.now = lambda: clock["now"]
+    dt_util.as_local = lambda value: value
+    mods["homeassistant.util"].dt = dt_util
+    sys.modules.update(mods)
+    pkg = types.ModuleType("plug_manager")
+    pkg.__path__ = [str(PKG)]
+    sys.modules["plug_manager"] = pkg
+    for sub in ("const", "logic", "manager"):
+        spec = importlib.util.spec_from_file_location(f"plug_manager.{sub}", PKG / f"{sub}.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[f"plug_manager.{sub}"] = module
+        spec.loader.exec_module(module)
+    return sys.modules["plug_manager.manager"]
+
+
+class CountdownFlowTest(unittest.TestCase):
+    def setUp(self):
+        self.clock = {"now": datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)}
+        self.module = _load_manager(self.clock)
+        self.hass = MagicMock()
+        self.states = {"switch.a": "on"}
+        self.hass.states.get = lambda entity_id: (
+            types.SimpleNamespace(state=self.states[entity_id]) if entity_id in self.states else None
+        )
+        self.entry = types.SimpleNamespace(id="a", entity_id="switch.a", disabled_by=None)
+        self.module.er.async_get.return_value.async_get = lambda plug_id: self.entry if plug_id == "a" else None
+        self.fired = []
+        self.module.async_track_point_in_utc_time = lambda hass, cb, when: self.fired.append((when, cb)) or (lambda: None)
+        self.manager = self.module.PlugManager(self.hass)
+        self.manager._async_save = lambda: None
+        self.manager._async_notify = lambda: None
+        self.manager._async_update_watch = lambda: None
+        self.switched = []
+
+        def create_task(coro):
+            coro.close()
+
+        self.hass.async_create_task = create_task
+        self.manager._async_call_switch = lambda entity_id, turn_on, context, raise_errors=False: (
+            self.switched.append((entity_id, turn_on)) or self._noop()
+        )
+
+    @staticmethod
+    async def _noop():
+        return None
+
+    def countdown(self):
+        return self.manager._conf["a"]["countdown"]
+
+    def test_on_plug_turns_off_when_time_is_up(self):
+        self.manager.async_set_countdown("a", 90, True)
+        self.assertEqual(self.countdown()["action"], "off")
+        when, callback = self.fired[-1]
+        self.assertEqual(when, self.clock["now"] + timedelta(minutes=90))
+        callback(None)
+        self.assertEqual(self.switched, [("switch.a", False)])
+        self.assertIsNone(self.countdown()["end"])
+        self.assertEqual(self.countdown()["minutes"], 90)  # the input is remembered
+
+    def test_off_plug_turns_on_when_time_is_up(self):
+        self.states["switch.a"] = "off"
+        self.manager.async_set_countdown("a", 15, True)
+        self.assertEqual(self.countdown()["action"], "on")
+        self.fired[-1][1](None)
+        self.assertEqual(self.switched, [("switch.a", True)])
+
+    def test_cancel_keeps_the_duration(self):
+        self.manager.async_set_countdown("a", 45, True)
+        self.manager.async_set_countdown("a", 45, False)
+        self.assertIsNone(self.countdown()["end"])
+        self.assertEqual(self.countdown()["minutes"], 45)
+        self.assertEqual(self.switched, [])
+
+    def test_remember_without_starting(self):
+        self.manager.async_set_countdown("a", 20, None)
+        self.assertEqual(self.countdown(), {"minutes": 20, "end": None, "action": None, "due": False})
+
+    def test_unreachable_plug_is_caught_up_later(self):
+        self.manager.async_set_countdown("a", 10, True)
+        self.states["switch.a"] = "unavailable"
+        self.fired[-1][1](None)
+        self.assertTrue(self.countdown()["due"])
+        self.assertEqual(self.manager._pending["a"], "off")
+        self.states["switch.a"] = "on"
+        self.manager._async_apply_pending("a")
+        self.assertEqual(self.switched, [("switch.a", False)])
+        self.assertIsNone(self.countdown()["end"])
+        self.assertNotIn("a", self.manager._pending)
+
+    def test_cannot_start_on_unavailable_plug(self):
+        self.states["switch.a"] = "unavailable"
+        with self.assertRaises(FakeError):
+            self.manager.async_set_countdown("a", 10, True)
+
+    def test_countdown_that_ended_while_offline_fires_at_start(self):
+        self.manager.async_set_countdown("a", 10, True)
+        self.clock["now"] += timedelta(hours=2)  # Home Assistant was down for two hours
+        self.manager._async_schedule_countdown("a")
+        self.assertEqual(self.switched, [("switch.a", False)])
+
+    def test_invalid_duration(self):
+        for bad in (0, 6000, -1):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.manager.async_set_countdown("a", bad, True)
+
+
+if __name__ == "__main__":
+    unittest.main()

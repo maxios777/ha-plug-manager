@@ -68,6 +68,7 @@
     lock: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 22),
     down: svg('<path d="M6 9l6 6 6-6"/>'),
     up: svg('<path d="M6 15l6-6 6 6"/>'),
+    timer: svg('<circle cx="12" cy="14" r="7"/><path d="M12 10v4l2 1M9 3h6M12 3v4"/>'),
     clock: svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
     bolt: svg('<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>'),
     plus: svg('<path d="M12 5v14M5 12h14"/>', 18),
@@ -150,6 +151,13 @@
     return factor;
   }
   const errText = (err) => (err && (err.message || err.code)) || String(err);
+
+  // Remaining time of a countdown as H:MM:SS.
+  const fmtLeft = (ms) => {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${Math.floor(total / 3600)}:${pad(Math.floor(total / 60) % 60)}:${pad(total % 60)}`;
+  };
 
   // The server sends short error codes (e.g. "plug_not_found"); translate the ones we know.
   const translateError = (err, t) => {
@@ -324,6 +332,11 @@
     .two-fields { display: flex; gap: 10px; }
     .field { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 
+    .timer-row { display: flex; align-items: flex-start; gap: 10px; }
+    .tfield { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+    .tnum { width: 76px; padding: 0; text-align: center; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tnum:disabled { opacity: 0.6; }
+    .tcolon { height: 44px; display: flex; align-items: center; font-size: 1.5rem; font-weight: 700; }
     .slots { display: flex; flex-direction: column; gap: 8px; }
     .slots.dim { opacity: 0.55; }
     .slot { background: var(--pm-surface); border-radius: 12px; padding: 10px; display: grid; gap: 10px; }
@@ -384,6 +397,8 @@
       this._drafts = {};
       this._saveTimers = {};
       this._saveState = {};
+      this._timerDraft = {}; // hours/minutes typed for the countdown timer, per plug
+      this._timerMsg = {};
       this._charts = {};
       this._range = {};
       this._series = {};
@@ -397,6 +412,7 @@
       this._root = this.shadowRoot.querySelector(".root");
       this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
       this.shadowRoot.addEventListener("change", (ev) => this._onChange(ev));
+      this.shadowRoot.addEventListener("input", (ev) => this._onInput(ev));
     }
 
     // A new card starts empty: the keys below also mark it as made with the editor.
@@ -450,10 +466,13 @@
     }
 
     connectedCallback() {
+      if (!this._tickTimer) this._tickTimer = setInterval(() => this._tickTimers(), 1000);
       if (this._hass && !this._unsub && !this._connecting) this._connect();
     }
 
     disconnectedCallback() {
+      clearInterval(this._tickTimer);
+      this._tickTimer = null;
       if (this._unsub) {
         const unsub = this._unsub;
         this._unsub = null;
@@ -734,6 +753,11 @@
       if (!next) return "";
       const at = new Date(next.at);
       if (isNaN(at)) return "";
+      return this._t(next.action === "on" ? "next_on" : "next_off", { when: this._whenText(at) });
+    }
+
+    // "at 18:00", "tomorrow at 18:00", "Mon at 18:00" ...
+    _whenText(at) {
       const lang = this._lang();
       const time = at.toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
       const startOf = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -742,7 +766,7 @@
       if (diff === 1) when = this._t("tomorrow_at", { time });
       else if (diff > 1 && diff < 7) when = this._t("day_at", { day: at.toLocaleDateString(lang, { weekday: "short" }), time });
       else if (diff >= 7) when = this._t("day_at", { day: at.toLocaleDateString(lang, { day: "numeric", month: "short" }), time });
-      return this._t(next.action === "on" ? "next_on" : "next_off", { when });
+      return when;
     }
 
     // Pieces of the line under the plug name; the power value is flagged so it can get a badge.
@@ -940,10 +964,104 @@
     _detailHtml(plug) {
       const colA = plug.locked
         ? `<div class="sec"><div class="info">${ICON.lock}<p>${esc(this._t("locked_info"))}</p></div></div>`
-        : this._scheduleHtml(plug);
+        : this._timerHtml(plug) + this._scheduleHtml(plug);
       const colB = this._valuesHtml(plug) + (plug.locked ? "" : this._optionsHtml(plug));
       const two = colB ? "two" : "";
       return `<div class="detail ${two}"><div class="col col-a">${colA}</div>${colB ? `<div class="col col-b">${colB}</div>` : ""}</div>`;
+    }
+
+    // ---------------- countdown timer ----------------
+
+    _timerValue(plug) {
+      const draft = this._timerDraft[plug.id];
+      if (draft) return draft;
+      const total = plug.countdown && Number.isInteger(plug.countdown.minutes) ? plug.countdown.minutes : 30;
+      const pad = (n) => String(n).padStart(2, "0");
+      return { h: pad(Math.floor(total / 60)), m: pad(total % 60) };
+    }
+
+    _timerMinutes(plug) {
+      const value = this._timerValue(plug);
+      return (parseInt(value.h, 10) || 0) * 60 + (parseInt(value.m, 10) || 0);
+    }
+
+    _timerHtml(plug) {
+      const id = esc(plug.id);
+      const countdown = plug.countdown || {};
+      const active = !!countdown.end;
+      const value = this._timerValue(plug);
+      const field = (name, val, max, unit) =>
+        `<label class="tfield"><input class="input tnum" type="text" inputmode="numeric" maxlength="2" value="${esc(val)}" data-action="timer-${name}" data-id="${id}" data-max="${max}" aria-label="${esc(this._t(unit))}" ${active ? "disabled" : ""}><span class="muted small">${esc(this._t(unit))}</span></label>`;
+      return `<div class="sec" data-key="timer">
+        <div class="sec-head">${ICON.timer}<h3>${esc(this._t("timer"))}</h3>${this._switchHtml(active, "timer-toggle", plug.id, this._t("timer_active"))}</div>
+        <div class="timer-row">${field("h", value.h, 99, "timer_hours")}<span class="tcolon" aria-hidden="true">:</span>${field("m", value.m, 59, "timer_minutes")}</div>
+        ${this._timerStatusHtml(plug, countdown)}
+      </div>`;
+    }
+
+    _timerStatusHtml(plug, countdown) {
+      const message = this._timerMsg[plug.id];
+      if (message) return `<p class="badge err" role="alert" data-key="timer-status">${esc(message)}</p>`;
+      if (!countdown.end) return `<p class="muted small" data-key="timer-status">${esc(this._t("timer_hint"))}</p>`;
+      if (countdown.due) return `<p class="muted small" data-key="timer-status">${esc(this._t("timer_due"))}</p>`;
+      const at = new Date(countdown.end);
+      const text = this._t(countdown.action === "on" ? "timer_turns_on" : "timer_turns_off", {
+        when: this._whenText(at),
+        left: "\u0001",
+      });
+      const left = `<span class="timer-left" data-end="${esc(countdown.end)}">${fmtLeft(at - Date.now())}</span>`;
+      return `<p class="muted small" data-key="timer-status">${esc(text).replace("\u0001", left)}</p>`;
+    }
+
+    // Live countdown: only the numbers are updated, nothing is redrawn.
+    _tickTimers() {
+      for (const el of this.shadowRoot.querySelectorAll(".timer-left")) {
+        el.textContent = fmtLeft(new Date(el.dataset.end) - Date.now());
+      }
+    }
+
+    async _toggleTimer(id) {
+      const plug = this._plug(id);
+      if (!plug) return;
+      const active = !!(plug.countdown && plug.countdown.end);
+      const typed = this._timerMinutes(plug);
+      this._timerMsg[id] = "";
+      if (!active && typed < 1) {
+        this._timerMsg[id] = this._t("timer_zero");
+        this._scheduleRender();
+        return;
+      }
+      const minutes = typed >= 1 ? typed : (plug.countdown && plug.countdown.minutes) || 30;
+      try {
+        await this._hass.callWS({ type: "plug_manager/countdown", plug_id: id, minutes, enabled: !active });
+        const state = this._state(plug.entity_id);
+        plug.countdown = Object.assign({}, plug.countdown, {
+          minutes,
+          due: false,
+          end: active ? null : new Date(Date.now() + minutes * 60000).toISOString(),
+          action: active ? null : state && state.state === "on" ? "off" : "on",
+        });
+        delete this._timerDraft[id];
+      } catch (err) {
+        this._timerMsg[id] = translateError(err, (k) => this._t(k));
+      }
+      this._scheduleRender();
+      this._fetchSoon();
+    }
+
+    // Remember the typed duration (also without starting the timer).
+    async _rememberTimer(id) {
+      const plug = this._plug(id);
+      const minutes = plug ? this._timerMinutes(plug) : 0;
+      if (!plug || minutes < 1) return;
+      try {
+        await this._hass.callWS({ type: "plug_manager/countdown", plug_id: id, minutes });
+        plug.countdown = Object.assign({}, plug.countdown, { minutes });
+        delete this._timerDraft[id];
+      } catch (err) {
+        this._timerMsg[id] = translateError(err, (k) => this._t(k));
+        this._scheduleRender();
+      }
     }
 
     // One row of a timer slot: "On  [Time | Sunrise | Sunset | Never]  [18:00 | offset]".
@@ -1185,6 +1303,9 @@
         case "switch":
           this._switch(id);
           return;
+        case "timer-toggle":
+          this._toggleTimer(id);
+          return;
         case "sched-enabled":
           this._editSchedule(id, (s) => {
             s.enabled = !s.enabled;
@@ -1230,11 +1351,31 @@
       this._scheduleRender();
     }
 
+    _onInput(ev) {
+      const el = ev.target;
+      const action = el.dataset && el.dataset.action;
+      if (action !== "timer-h" && action !== "timer-m") return;
+      el.value = el.value.replace(/\D/g, "").slice(0, 2);
+      const plug = this._plug(el.dataset.id);
+      if (!plug) return;
+      this._timerDraft[plug.id] = Object.assign({}, this._timerValue(plug), { [action === "timer-h" ? "h" : "m"]: el.value });
+      this._timerMsg[plug.id] = "";
+    }
+
     _onChange(ev) {
       const el = ev.target;
       const action = el.dataset && el.dataset.action;
       if (!action) return;
       const id = el.dataset.id;
+      if (action === "timer-h" || action === "timer-m") {
+        const plug = this._plug(id);
+        if (!plug) return;
+        const clamped = Math.min(parseInt(el.dataset.max, 10), parseInt(el.value, 10) || 0);
+        el.value = String(clamped).padStart(2, "0");
+        this._timerDraft[id] = Object.assign({}, this._timerValue(plug), { [action === "timer-h" ? "h" : "m"]: el.value });
+        this._rememberTimer(id);
+        return;
+      }
       if (action === "slot-time") {
         this._editSchedule(id, (s) => {
           const slot = s.slots.find((x) => x.id === el.dataset.slot);

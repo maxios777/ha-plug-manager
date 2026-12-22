@@ -23,8 +23,8 @@
     "name": "Name",
     "save": "Save",
     "rename_hint": "Only on this card; the name in Home Assistant stays as it is. Empty: the Home Assistant name.",
-    "schedule": "Timer",
-    "schedule_active": "Timer active",
+    "schedule": "Schedule",
+    "schedule_active": "Schedule active",
     "no_times": "No times set yet.",
     "slot_on": "On",
     "slot_off": "Off",
@@ -136,6 +136,17 @@
     "err_plug_not_found": "Plug not found.",
     "err_plug_not_allowed": "This plug is not shared or is locked.",
     "err_no_power_on_setting": "This plug has no power-on setting.",
-    "err_no_led_setting": "This plug has no LED setting."
+    "err_no_led_setting": "This plug has no LED setting.",
+    "timer": "Timer",
+    "timer_active": "Timer running",
+    "timer_hours": "h",
+    "timer_minutes": "min",
+    "timer_hint": "When the time is up the plug switches over: a plug that is on turns off, one that is off turns on.",
+    "timer_turns_off": "Turns off {when} · {left} left",
+    "timer_turns_on": "Turns on {when} · {left} left",
+    "timer_due": "Time is up. The plug switches as soon as it is reachable.",
+    "timer_zero": "Enter a time greater than zero.",
+    "err_plug_unavailable": "The plug is not available right now.",
+    "err_invalid_timer": "Invalid timer time."
   }
 }
