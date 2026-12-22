@@ -694,8 +694,11 @@ class PlugManager:
             context = Context()
             self._own_contexts.append(context.id)
             _LOGGER.debug("Timer: switching %s %s", entry.entity_id, action)
-            self.hass.async_create_task(
-                self._async_call_switch(entry.entity_id, action == "on", context)
+            self.hass.add_job(
+                self._async_call_switch,
+                entry.entity_id,
+                action == "on",
+                context,
             )
             fired = True
         self._last_seen = now
