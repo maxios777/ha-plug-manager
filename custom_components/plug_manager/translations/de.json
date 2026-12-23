@@ -149,6 +149,17 @@
     "err_plug_unavailable": "Die Steckdose ist gerade nicht verfügbar.",
     "err_invalid_timer": "Ungültige Timer-Zeit.",
     "sec_collapse": "Einklappen",
-    "sec_expand": "Ausklappen"
+    "sec_expand": "Ausklappen",
+    "cfg_expand_style": "Aussehen der geöffneten Steckdose",
+    "cfg_expand_style_help": "Wie sich eine geöffnete Steckdose von den anderen abhebt.",
+    "ed_style_none": "Schlicht",
+    "ed_style_panel": "Panel mit Karten",
+    "ed_style_accent": "Panel mit Farbleiste",
+    "cfg_theme": "Karten-Design",
+    "cfg_theme_help": "Ein Design nur für diese Karte; der Rest der Oberfläche behält sein eigenes.",
+    "ed_theme_default": "Wie das Dashboard",
+    "cfg_custom_accent": "Eigene Akzentfarbe",
+    "cfg_custom_accent_help": "Farbe von Schaltern, Knöpfen und der Leiste einer geöffneten Steckdose.",
+    "cfg_accent_color": "Akzentfarbe"
   }
 }

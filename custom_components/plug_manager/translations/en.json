@@ -149,6 +149,17 @@
     "err_plug_unavailable": "The plug is not available right now.",
     "err_invalid_timer": "Invalid timer time.",
     "sec_collapse": "Collapse",
-    "sec_expand": "Expand"
+    "sec_expand": "Expand",
+    "cfg_expand_style": "Look of an opened plug",
+    "cfg_expand_style_help": "How an opened plug stands out from the others.",
+    "ed_style_none": "Plain",
+    "ed_style_panel": "Panel with cards",
+    "ed_style_accent": "Panel with a colour bar",
+    "cfg_theme": "Card theme",
+    "cfg_theme_help": "A theme only for this card; the rest of the interface keeps its own.",
+    "ed_theme_default": "Same as the dashboard",
+    "cfg_custom_accent": "Own accent colour",
+    "cfg_custom_accent_help": "Colour of switches, buttons and the bar of an opened plug.",
+    "cfg_accent_color": "Accent colour"
   }
 }

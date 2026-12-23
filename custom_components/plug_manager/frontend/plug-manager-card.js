@@ -261,8 +261,8 @@
     :host { display: block; }
     ha-card { display: block; container: pmcard / inline-size; overflow: hidden; }
     .root {
-      --pm-accent: var(--primary-color, #1f5fd1);
-      --pm-on-accent: var(--text-primary-color, #ffffff);
+      --pm-accent: var(--pm-accent-override, var(--primary-color, #1f5fd1));
+      --pm-on-accent: var(--pm-on-accent-override, var(--text-primary-color, #ffffff));
       --pm-text: var(--primary-text-color, #1b1f24);
       --pm-muted: var(--secondary-text-color, #5b6470);
       --pm-border: var(--divider-color, rgba(0, 0, 0, 0.12));
@@ -333,6 +333,24 @@
       .detail.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
       .detail.two .col-b { border-left: 1px solid var(--pm-border); }
     }
+    /* Look of an opened plug (option "expand_style"):
+       panel  = tinted panel with cards inside;
+       accent = panel + colour bar on the left + tinted header + more air and a shadow.
+       Only translucent overlays are used (no solid theme colours), so glass/transparent themes keep
+       their see-through look, and overflow:hidden makes every inner part follow the rounded corners. */
+    .plug.expanded.st-panel, .plug.expanded.st-accent { overflow: hidden; }
+    .plug.expanded.st-panel .detail, .plug.expanded.st-accent .detail { background: color-mix(in srgb, var(--pm-text) 5%, transparent);
+      padding: 10px; gap: 10px; }
+    .plug.expanded.st-panel .detail.two .col-b, .plug.expanded.st-accent .detail.two .col-b { border-left: 0; }
+    .plug.expanded.st-panel .col, .plug.expanded.st-accent .col { gap: 10px; }
+    .plug.expanded.st-panel .sec, .plug.expanded.st-accent .sec { background: color-mix(in srgb, var(--pm-card) 70%, transparent);
+      border: 1px solid var(--pm-border); border-radius: 12px; }
+    .plug.expanded.st-panel .sec + .sec, .plug.expanded.st-accent .sec + .sec { border-top: 1px solid var(--pm-border); }
+    .plug.expanded.st-accent { margin: 6px 0; border-left: 5px solid var(--pm-accent);
+      box-shadow: 0 4px 16px color-mix(in srgb, var(--pm-text) 14%, transparent); }
+    .plug.expanded.st-accent .plug-head { padding-left: 12px; background: color-mix(in srgb, var(--pm-accent) 8%, transparent); }
+    .plug.expanded.st-accent .detail { padding: 14px 14px 14px 16px; gap: 14px; }
+    .plug.expanded.st-accent .col { gap: 14px; }
     .col { container: pmcol / inline-size; min-width: 0; display: flex; flex-direction: column; }
     .sec { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
     .sec + .sec { border-top: 1px solid var(--pm-border); }
@@ -452,8 +470,37 @@
     setConfig(config) {
       this._config = Object.assign({}, config || {});
       this._applyOverrides();
+      this._applyLook();
       this._scheduleRender();
       this._syncConfig();
+    }
+
+    // Theme and accent colour of this card only; the rest of the interface keeps its theme.
+    _applyLook() {
+      const config = this._config || {};
+      const themes = (this._hass && this._hass.themes) || {};
+      const accent = Array.isArray(config.accent_color) && config.accent_color.length === 3 ? config.accent_color.map((n) => Math.max(0, Math.min(255, Number(n) || 0))) : null;
+      const signature = JSON.stringify([config.theme || "", themes.darkMode, themes.theme, accent]);
+      if (signature === this._lookSignature) return;
+      this._lookSignature = signature;
+      for (const name of this._lookVars || []) this.style.removeProperty(name);
+      this._lookVars = [];
+      const set = (name, value) => {
+        this.style.setProperty(name, String(value));
+        this._lookVars.push(name);
+      };
+      const theme = config.theme && config.theme !== "default" && themes.themes ? themes.themes[config.theme] : null;
+      if (theme) {
+        const modes = theme.modes && (themes.darkMode ? theme.modes.dark : theme.modes.light);
+        for (const [key, value] of Object.entries(Object.assign({}, theme, modes))) {
+          if (key !== "modes" && (typeof value === "string" || typeof value === "number")) set(key.startsWith("--") ? key : `--${key}`, value);
+        }
+      }
+      if (accent) {
+        set("--pm-accent-override", `rgb(${accent.join(", ")})`);
+        const luminance = (0.299 * accent[0] + 0.587 * accent[1] + 0.114 * accent[2]) / 255;
+        set("--pm-on-accent-override", luminance > 0.72 ? "#1b1f24" : "#ffffff");
+      }
     }
 
     // Name and room shown on this card only (set per plug in the card editor).
@@ -485,6 +532,7 @@
     set hass(hass) {
       const old = this._hass;
       this._hass = hass;
+      this._applyLook();
       if (!this._unsub && !this._connecting && Date.now() >= this._retryAt) this._connect();
       if (!old || this._relevantChanged(old, hass)) this._scheduleRender();
     }
@@ -974,7 +1022,8 @@
       if (plug.locked) control = `<span class="lock" role="img" aria-label="${esc(this._t("locked"))}">${ICON.lock}</span>`;
       else if (!unavailable) control = this._switchHtml(on, "switch", plug.id, this._t(on ? "turn_off" : "turn_on", { name: plug.label }));
       const iconClass = on && !plug.locked ? "on" : "";
-      return `<div class="plug ${expanded ? "expanded" : ""}" data-key="plug-${esc(plug.id)}">
+      const style = ["panel", "accent"].includes(this._config.expand_style) ? ` st-${this._config.expand_style}` : "";
+      return `<div class="plug ${expanded ? `expanded${style}` : ""}" data-key="plug-${esc(plug.id)}">
         <div class="plug-head">
           <button class="plug-main" data-action="expand" data-id="${esc(plug.id)}" aria-expanded="${expanded ? "true" : "false"}">
             <span class="plug-icon ${iconClass}">${ICON.plug}</span>
@@ -1800,15 +1849,8 @@
         return form;
       };
       this._formTop = makeForm([{ name: "title", selector: { text: {} } }], "top");
-      this._formRest = makeForm(
-        [
-          { name: "price", selector: { number: { min: 0, step: 0.001, mode: "box" } } },
-          { name: "currency", selector: { text: {} } },
-          { name: "power_badge", selector: { boolean: {} } },
-          { name: "hide_help", selector: { boolean: {} } },
-        ],
-        "rest",
-      );
+      this._formRest = makeForm(this._restSchema(), "rest");
+      this._restSignature = this._restSignatureNow();
       this._forms = [this._formTop, this._formRest];
 
       const root = this.shadowRoot;
@@ -1824,6 +1866,40 @@
           this._rename(ev.target.dataset.eid, ev.target.value);
         }
       });
+    }
+
+    // Themes installed in Home Assistant, plus the one in the config even if it is gone.
+    _themeOptions() {
+      const installed = Object.keys((this._hass && this._hass.themes && this._hass.themes.themes) || {});
+      const chosen = this._config.theme;
+      if (chosen && chosen !== "default" && !installed.includes(chosen)) installed.push(chosen);
+      return [{ value: "default", label: this._t("ed_theme_default") }, ...installed.sort().map((name) => ({ value: name, label: name }))];
+    }
+
+    _restSignatureNow() {
+      return JSON.stringify([this._themeOptions().map((o) => o.value), Array.isArray(this._config.accent_color)]);
+    }
+
+    _restSchema() {
+      const schema = [
+        { name: "price", selector: { number: { min: 0, step: 0.001, mode: "box" } } },
+        { name: "currency", selector: { text: {} } },
+        { name: "power_badge", selector: { boolean: {} } },
+        {
+          name: "expand_style",
+          selector: {
+            select: {
+              mode: "dropdown",
+              options: ["none", "panel", "accent"].map((value) => ({ value, label: this._t(`ed_style_${value}`) })),
+            },
+          },
+        },
+        { name: "theme", selector: { select: { mode: "dropdown", options: this._themeOptions() } } },
+        { name: "custom_accent", selector: { boolean: {} } },
+      ];
+      if (Array.isArray(this._config.accent_color)) schema.push({ name: "accent_color", selector: { color_rgb: {} } });
+      schema.push({ name: "hide_help", selector: { boolean: {} } });
+      return schema;
     }
 
     // The picker opens under the "add" button and is thrown away after every pick.
@@ -1883,7 +1959,21 @@
       if (!this._ready) return;
       const c = this._config;
       this._formTop.data = { title: c.title };
-      this._formRest.data = { price: c.price, currency: c.currency, power_badge: !!c.power_badge, hide_help: !!c.hide_help };
+      const signature = this._restSignatureNow();
+      if (signature !== this._restSignature) {
+        this._restSignature = signature;
+        this._formRest.schema = this._restSchema();
+      }
+      this._formRest.data = {
+        price: c.price,
+        currency: c.currency,
+        power_badge: !!c.power_badge,
+        expand_style: c.expand_style || "none",
+        theme: c.theme || "default",
+        custom_accent: Array.isArray(c.accent_color),
+        accent_color: c.accent_color,
+        hide_help: !!c.hide_help,
+      };
       this._pickerSchema();
       this.shadowRoot.getElementById("err").textContent = this._error;
       this._renderLists();
@@ -1941,6 +2031,13 @@
     }
 
     _emit(config, redraw = true) {
+      if (config.expand_style === "none") delete config.expand_style;
+      if (config.theme === "default") delete config.theme;
+      if ("custom_accent" in config) {
+        if (config.custom_accent && !Array.isArray(config.accent_color)) config.accent_color = [255, 152, 0];
+        if (!config.custom_accent) delete config.accent_color;
+        delete config.custom_accent;
+      }
       if (!config.card_id) config.card_id = newCardId();
       if (!config.version) config.version = 2;
       for (const key of ["entities", "locked_entities", "guard_entities", "areas"]) {
