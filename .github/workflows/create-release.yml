@@ -1,0 +1,72 @@
+
+name: Create Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.2.3)'
+        required: true
+        type: string
+
+      branch:
+        description: 'Select branch'
+        required: true
+        type: choice
+        options:
+          - NEW
+          - main
+          - develop
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout selected branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+
+      - name: Validate version
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; then
+            echo "Invalid version format"
+            exit 1
+          fi
+
+      - name: Build integration archive
+        run: |
+          mkdir -p dist/plug_manager
+
+          cp -a custom_components/plug_manager/. dist/plug_manager/
+
+          cd dist
+          zip -r ../plug_manager.zip plug_manager
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          BRANCH: ${{ inputs.branch }}
+        run: |
+          TAG="v${VERSION}"
+          TARGET_SHA=$(git rev-parse HEAD)
+
+          gh release create "$TAG" plug_manager.zip \
+            --target "$TARGET_SHA" \
+            --title "$TAG" \
+            --generate-notes
+
+      - name: Summary
+        run: |
+          echo "## Release created successfully" >> $GITHUB_STEP_SUMMARY
+          echo "- Version: v${{ inputs.version }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Branch: ${{ inputs.branch }}" >> $GITHUB_STEP_SUMMARY
+          echo "- Archive: plug_manager.zip" >> $GITHUB_STEP_SUMMARY
