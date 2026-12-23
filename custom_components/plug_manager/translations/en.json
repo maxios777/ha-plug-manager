@@ -112,7 +112,7 @@
     "day_7": "Su",
     "legacy_hint": "This card still uses the old setup and shows all shared plugs. Open the card editor and pick the plugs to show.",
     "cfg_title_help": "Heading of the card. Empty: \"Plugs\".",
-    "cfg_currency_help": "Currency code for the costs, e.g. EUR or UAH. Empty: the currency from the Home Assistant settings.",
+    "cfg_currency_help": "Currency code for the costs, e.g. USD or EUR.",
     "cfg_hide_help": "Hide hints",
     "ed_add": "Add a plug",
     "ed_expand": "Settings of this plug",
@@ -155,11 +155,11 @@
     "ed_style_none": "Plain",
     "ed_style_panel": "Panel with cards",
     "ed_style_accent": "Panel with a colour bar",
-    "cfg_theme": "Card theme",
-    "cfg_theme_help": "A theme only for this card; the rest of the interface keeps its own.",
-    "ed_theme_default": "Same as the dashboard",
-    "cfg_custom_accent": "Own accent colour",
+    "cfg_theme": "Theme (optional)",
+    "cfg_theme_help": "Only for this card.",
+    "ed_theme_default": "No theme",
+    "cfg_custom_accent": "Own colour",
     "cfg_custom_accent_help": "Colour of switches, buttons and the bar of an opened plug.",
-    "cfg_accent_color": "Accent colour"
+    "cfg_accent_color": "Сolour"
   }
 }
