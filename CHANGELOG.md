@@ -1,6 +1,21 @@
 # Changelog
 
-## [1.3] - 2026-12-23
+## [1.2] - 2026-12-23
+
+### Added
+
+- Card editor: switch for the counter of switched-on plugs (on by default).
+- Card editor: "Hidden" switch that offers hidden plugs in the list. Hidden plugs are shown only when picked;
+  areas ignore them.
+
+### Changed
+
+- Switches in the card and the editor use the standard Home Assistant switch.
+- Card title: prefilled with the default name; clear it to remove the heading.
+- Plug icons in the editor are the same as in Home Assistant.
+- "Hide hints" also hides the history and timer hints.
+
+## [1.1] - 2026-12-23
 
 ### Changed
 

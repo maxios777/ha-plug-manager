@@ -81,8 +81,8 @@ def _device_class(entry: er.RegistryEntry) -> str | None:
 
 
 def _is_candidate(entry: er.RegistryEntry) -> bool:
-    # Hidden entities are not offered, shown or controlled by Plug Manager.
-    return entry.hidden_by is None and logic.is_candidate(
+    # Hidden entities are included and flagged: a card only shows them when picked explicitly.
+    return logic.is_candidate(
         entry.domain,
         entry.platform,
         entry.entity_category is not None,
@@ -281,6 +281,7 @@ class PlugManager:
                 if kind:
                     others[entry.id] = (kind, entry)
             has_metering = any(kind in logic.METERING_KINDS for kind, _ in others.values())
+            visible_count = sum(1 for entry in candidates if entry.hidden_by is None)
             switches = [
                 entry
                 for entry in candidates
@@ -288,16 +289,24 @@ class PlugManager:
                     entry.platform,
                     _device_class(entry),
                     entry.original_name is not None,
-                    len(candidates),
+                    len(candidates) if entry.hidden_by else visible_count,
                     has_metering,
                 )
             ]
             if not switches:
                 continue
+            # Hidden switches must not take sensors away from the visible ones.
+            visible = [entry for entry in switches if entry.hidden_by is None]
+            other_uids = {key: value[1].unique_id for key, value in others.items()}
             assignment = logic.assign_related(
-                {entry.id: entry.unique_id for entry in switches},
-                {key: value[1].unique_id for key, value in others.items()},
+                {entry.id: entry.unique_id for entry in switches}, other_uids
             )
+            if visible:
+                assignment.update(
+                    logic.assign_related(
+                        {entry.id: entry.unique_id for entry in visible}, other_uids
+                    )
+                )
             device = dev_reg.async_get(device_id)
             for switch in switches:
                 related: dict[str, str] = {}
@@ -313,7 +322,7 @@ class PlugManager:
                         "entry": switch,
                         "device": device,
                         "related": related,
-                        "single": len(switches) == 1,
+                        "single": len(switches if switch.hidden_by else visible) == 1,
                     }
                 )
         return found
@@ -363,6 +372,7 @@ class PlugManager:
             "known": conf["known"],
             "is_new": not conf["known"],
             "visible": conf["visible"],
+            "hidden": entry.hidden_by is not None,
             "locked": conf["locked"],
             "guard": conf["guard"],
             "related": item["related"],

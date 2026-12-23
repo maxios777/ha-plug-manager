@@ -6,7 +6,7 @@
  * which serves this file and stores all settings.
  */
 (() => {
-  const CARD_VERSION = "1.3";
+  const CARD_VERSION = "1.2";
   const CARD_TAG = "plug-manager-card";
   const EDITOR_TAG = "plug-manager-card-editor";
   if (customElements.get(CARD_TAG)) return;
@@ -327,6 +327,7 @@
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); transition: left 0.15s; }
     .sw.on .track { background: var(--pm-accent); }
     .sw.on .knob { left: 22px; }
+    .sw ha-switch { pointer-events: none; }
 
     .detail { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--pm-border); }
     @container pmcard (min-width: 640px) {
@@ -452,6 +453,7 @@
       this._raf = 0;
       this.shadowRoot.innerHTML = `<style>${STYLES}</style><ha-card><div class="root"></div></ha-card>`;
       this._root = this.shadowRoot.querySelector(".root");
+      customElements.whenDefined("ha-switch").then(() => this._scheduleRender());
       this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
       this.shadowRoot.addEventListener("change", (ev) => this._onChange(ev));
       this.shadowRoot.addEventListener("input", (ev) => this._onInput(ev));
@@ -500,6 +502,13 @@
         set("--pm-accent-override", `rgb(${accent.join(", ")})`);
         const luminance = (0.299 * accent[0] + 0.587 * accent[1] + 0.114 * accent[2]) / 255;
         set("--pm-on-accent-override", luminance > 0.72 ? "#1b1f24" : "#ffffff");
+      }
+      const switchColor = accent ? `rgb(${accent.join(", ")})` : theme && (this.style.getPropertyValue("--primary-color") || "");
+      if (switchColor) {
+        set("--ha-switch-checked-background-color", switchColor);
+        set("--ha-switch-checked-border-color", switchColor);
+        set("--ha-switch-checked-thumb-background-color", "#ffffff");
+        set("--ha-switch-checked-thumb-border-color", "#ffffff");
       }
     }
 
@@ -900,10 +909,15 @@
       const template = document.createElement("template");
       template.innerHTML = this._html();
       morphChildren(this._root, template.content, this.shadowRoot.activeElement);
+      for (const el of this._root.querySelectorAll("ha-switch[data-on]")) el.checked = el.dataset.on === "1";
     }
 
+    // Home Assistant's own switch when it is loaded; the button around it keeps the state ours.
     _switchHtml(on, action, id, label, extra = "") {
-      return `<button class="sw ${on ? "on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="${esc(label)}" data-action="${action}" data-id="${esc(id)}" ${extra}><span class="track"><span class="knob"></span></span></button>`;
+      const control = customElements.get("ha-switch")
+        ? `<ha-switch inert data-on="${on ? 1 : 0}" ${on ? "checked" : ""}></ha-switch>`
+        : `<span class="track"><span class="knob"></span></span>`;
+      return `<button class="sw ${on ? "on" : ""}" role="switch" aria-checked="${on ? "true" : "false"}" aria-label="${esc(label)}" data-action="${action}" data-id="${esc(id)}" ${extra}>${control}</button>`;
     }
 
     _html() {
@@ -918,10 +932,12 @@
       const isAdmin = this._isAdmin && !(this._hass.user && this._hass.user.is_admin === false);
       const shared = this._shownPlugs();
       const onCount = shared.filter((p) => this._state(p.entity_id)?.state === "on").length;
-      const title = this._config.title || this._t("title");
+      const title = this._config.title ?? this._t("title");
       const sub = this._t("summary_on", { on: onCount, total: shared.length });
       const error = this._error ? `<div class="error" role="alert" data-key="error">${esc(this._error)}</div>` : "";
-      const head = `<div class="head" data-key="head"><div class="head-text"><h2 class="title">${esc(title)}</h2><div class="sub">${esc(sub)}</div></div></div>`;
+      const count = this._config.show_count === false ? "" : `<div class="sub">${esc(sub)}</div>`;
+      const heading = title ? `<h2 class="title">${esc(title)}</h2>` : "";
+      const head = heading || count ? `<div class="head" data-key="head"><div class="head-text">${heading}${count}</div></div>` : "";
       const legacy = isAdmin && this._isLegacy() ? `<p class="muted" data-key="legacy">${esc(this._t("legacy_hint"))}</p>` : "";
       return head + error + legacy + this._userHtml(shared, isAdmin);
     }
@@ -939,10 +955,10 @@
     // Plugs shown on this card: the picked ones plus all plugs of the chosen area.
     _shownPlugs() {
       const shared = this._plugs.filter((p) => !p.is_new && p.visible);
-      if (this._isLegacy()) return shared.filter((p) => this._inArea(p));
+      if (this._isLegacy()) return shared.filter((p) => !p.hidden && this._inArea(p));
       const ids = this._pickedIds();
       const picked = ids.map((id) => shared.find((p) => p.entity_id === id)).filter(Boolean);
-      const byArea = this._areaList().length ? shared.filter((p) => !ids.includes(p.entity_id) && this._inArea(p)) : [];
+      const byArea = this._areaList().length ? shared.filter((p) => !p.hidden && !ids.includes(p.entity_id) && this._inArea(p)) : [];
       return picked.concat(byArea);
     }
 
@@ -966,7 +982,7 @@
       const claims = {};
       for (const plug of this._plugs) {
         const picked = ids.includes(plug.entity_id);
-        if (!picked && !(this._areaList().length && this._inArea(plug))) continue;
+        if (!picked && !(!plug.hidden && this._areaList().length && this._inArea(plug))) continue;
         const changes = {};
         if (plug.is_new || !plug.known) changes.known = true;
         if (!plug.visible) changes.visible = true;
@@ -1083,7 +1099,7 @@
     _timerStatusHtml(plug, countdown) {
       const message = this._timerMsg[plug.id];
       if (message) return `<p class="badge err" role="alert" data-key="timer-status">${esc(message)}</p>`;
-      if (!countdown.end) return `<p class="muted small" data-key="timer-status">${esc(this._t("timer_hint"))}</p>`;
+      if (!countdown.end) return this._config.hide_help ? "" : `<p class="muted small" data-key="timer-status">${esc(this._t("timer_hint"))}</p>`;
       if (countdown.due) return `<p class="muted small" data-key="timer-status">${esc(this._t("timer_due"))}</p>`;
       const at = new Date(countdown.end);
       const text = this._t(countdown.action === "on" ? "timer_turns_on" : "timer_turns_off", {
@@ -1252,7 +1268,7 @@
         ${schedule.slots.length ? "" : `<p class="muted">${esc(this._t("no_times"))}</p>`}
         <div class="slots ${schedule.enabled ? "" : "dim"}">${slots}</div>
         <button class="btn dashed" data-action="slot-add" data-id="${id}">${ICON.plus}<span>${esc(this._t("add_time"))}</span></button>
-        <label class="check"><input type="checkbox" data-action="period-toggle" data-id="${id}" ${period.enabled ? "checked" : ""}><span>${esc(this._t("period"))}</span></label>
+        <label class="check"><ha-switch data-action="period-toggle" data-id="${id}" data-on="${period.enabled ? 1 : 0}" ${period.enabled ? "checked" : ""}></ha-switch><span>${esc(this._t("period"))}</span></label>
         ${periodFields}`
         }
       </div>`;
@@ -1276,7 +1292,7 @@
             <span class="lbl">${esc(this._t(kind))}</span><span class="tile-val">${esc(this._fmtState(related[kind]))}</span>${sub}</button>`;
         })
         .join("");
-      let charts = `<p class="muted small">${esc(this._t("tap_hint"))}</p>`;
+      let charts = this._config.hide_help ? "" : `<p class="muted small">${esc(this._t("tap_hint"))}</p>`;
       if (selected.length) {
         const range = this._range[plug.id] || "24h";
         const rangeButtons = ["24h", "30d"]
@@ -1750,7 +1766,14 @@
     .icon.open svg { transform: rotate(180deg); }
     .more { display: grid; gap: 14px; padding: 0 0 16px 52px; }
     .chk { display: flex; gap: 10px; align-items: flex-start; padding-top: 4px; cursor: pointer; }
-    .chk input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--primary-color, #03a9f4); }
+    .chk > span { flex: 1; min-width: 0; }
+    .chk ha-switch, .toggle ha-switch { flex: none; }
+    .help.top { margin: 0 0 8px; }
+    .titlerow { display: flex; align-items: center; gap: 12px; }
+    .titlerow #top { flex: 0 0 70%; min-width: 0; }
+    .titlerow .toggle { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 4px; text-align: center; font-size: 12px; }
+    .toggle { display: flex; align-items: center; gap: 10px; color: var(--primary-text-color); cursor: pointer; }
+    .toggle.below { margin-top: 12px; min-height: 40px; }
     .chk b { display: block; font-weight: 500; color: var(--primary-text-color); }
     .chk small { display: block; margin-top: 2px; color: var(--secondary-text-color); font-size: 12.5px; line-height: 1.4; }
     .field { display: grid; gap: 4px; }
@@ -1784,12 +1807,14 @@
       this._listed = false;
       this._adding = "";
       this._query = "";
+      this._showHidden = false;
       this._drafts = {}; // names typed but not saved yet, so a redraw never loses them
     }
 
     set hass(hass) {
       this._hass = hass;
       for (const form of this._forms || []) form.hass = hass;
+      if (this._ready) this._fillIcons();
       if (!this._ready) this._start();
     }
 
@@ -1833,10 +1858,17 @@
           <div class="list" id="${id}list"></div>
           <div class="pick" id="${id}pick" hidden></div>
           <button type="button" class="addbtn" data-add="${id}" aria-expanded="false">${EDITOR_ICON.add}<span>${esc(button)}</span></button>
+          ${id === "plugs" ? `<label class="toggle below"><ha-switch data-opt="hidden"></ha-switch><span>${esc(this._t("ed_hidden"))}</span></label>` : ""}
           <p class="help">${esc(help)}</p>
         </section>`;
       this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><div class="root">
-        <div id="top"></div>
+        <div>
+          <p class="help top">${esc(this._t("cfg_title_help"))}</p>
+          <div class="titlerow">
+            <div id="top"></div>
+            <label class="toggle"><span>${esc(this._t("cfg_show_count"))}</span><ha-switch data-opt="count"></ha-switch></label>
+          </div>
+        </div>
         ${section("plugs", this._t("cfg_entities"), this._t("cfg_entities_help"), this._t("ed_add"))}
         ${section("areas", this._t("cfg_areas"), this._t("cfg_areas_help"), this._t("ed_add_area"))}
         <div id="rest"></div>
@@ -1847,10 +1879,13 @@
         form.hass = this._hass;
         form.schema = schema;
         form.computeLabel = (field) => this._t(`cfg_${field.name}`);
-        form.computeHelper = (field) => this._help(`cfg_${field.name}_help`);
+        form.computeHelper = (field) => (field.name === "title" ? "" : this._help(`cfg_${field.name}_help`));
         form.addEventListener("value-changed", (ev) => {
           ev.stopPropagation();
-          this._emit(Object.assign({}, this._config, ev.detail.value));
+          const value = Object.assign({}, ev.detail.value);
+          // A cleared title is stored as "" and hides the heading; a missing one means the default.
+          if (host === "top") value.title = value.title || "";
+          this._emit(Object.assign({}, this._config, value));
         });
         this.shadowRoot.getElementById(host).appendChild(form);
         return form;
@@ -1943,11 +1978,17 @@
       }
       const used = this._entities();
       const all = this._listed
-        ? this._plugs.map((p) => ({ id: p.entity_id, name: p.name, sub: p.area || p.entity_id }))
+        ? this._plugs
+            .filter((p) => this._showHidden || !p.hidden)
+            .map((p) => ({
+              id: p.entity_id,
+              name: p.name,
+              sub: [p.area || p.entity_id, p.hidden ? this._t("ed_hidden_mark") : ""].filter(Boolean).join(" · "),
+            }))
         : Object.keys(states)
             .filter((id) => id.startsWith("switch."))
             .map((id) => ({ id, name: states[id].attributes.friendly_name || id, sub: id }));
-      return all.filter((item) => !used.includes(item.id)).map((item) => Object.assign(item, { icon: this._plugIcon(item.id) }));
+      return all.filter((item) => !used.includes(item.id)).map((item) => Object.assign(item, { plug: true }));
     }
 
     // Only the options are redrawn, so the search field keeps its text and focus.
@@ -1961,19 +2002,26 @@
         ? items
             .map(
               (i) => `<button type="button" class="option" data-act="pick" data-eid="${esc(i.id)}">
-            <span class="ricon"><ha-icon icon="${esc(i.icon)}"></ha-icon></span>
+            <span class="ricon">${i.plug ? this._iconHtml(i.id) : `<ha-icon icon="${esc(i.icon)}"></ha-icon>`}</span>
             <span class="rname"><b>${esc(i.name)}</b>${i.sub ? `<small>${esc(i.sub)}</small>` : ""}</span>
           </button>`,
             )
             .join("")
         : `<p class="help none">${esc(this._t("ed_nothing"))}</p>`;
+      this._fillIcons();
     }
 
-    _plugIcon(entityId) {
-      const hass = this._hass || {};
-      const state = hass.states && hass.states[entityId];
-      const entry = hass.entities && hass.entities[entityId];
-      return (state && state.attributes && state.attributes.icon) || (entry && entry.icon) || "mdi:power-socket-eu";
+    // ha-state-icon picks the same icon Home Assistant shows everywhere else.
+    _iconHtml(entityId) {
+      const state = this._hass && this._hass.states && this._hass.states[entityId];
+      return state ? `<ha-state-icon data-icon="${esc(entityId)}"></ha-state-icon>` : `<ha-icon icon="mdi:power-socket-eu"></ha-icon>`;
+    }
+
+    _fillIcons() {
+      for (const el of this.shadowRoot.querySelectorAll("ha-state-icon[data-icon]")) {
+        el.hass = this._hass;
+        el.stateObj = this._hass.states[el.dataset.icon];
+      }
     }
 
     _areaIcon(areaId) {
@@ -1999,7 +2047,9 @@
     _update() {
       if (!this._ready) return;
       const c = this._config;
-      this._formTop.data = { title: c.title };
+      this._formTop.data = { title: c.title ?? this._t("title") };
+      this.shadowRoot.querySelector('[data-opt="count"]').checked = c.show_count !== false;
+      this.shadowRoot.querySelector('[data-opt="hidden"]').checked = this._showHidden;
       const signature = this._restSignatureNow();
       if (signature !== this._restSignature) {
         this._restSignature = signature;
@@ -2051,7 +2101,7 @@
       if (legacy) {
         const wanted = (next.areas || []).map((id) => String(id).toLowerCase());
         const shared = this._plugs.filter(
-          (p) => !p.is_new && p.visible && (!wanted.length || wanted.includes((p.area_id || "").toLowerCase())),
+          (p) => !p.hidden && !p.is_new && p.visible && (!wanted.length || wanted.includes((p.area_id || "").toLowerCase())),
         );
         next.version = 2;
         next.entities = shared.map((p) => p.entity_id);
@@ -2141,6 +2191,7 @@
       if (!(focused && focused.dataset && focused.dataset.act === "name")) {
         // do not disturb typing
         this.shadowRoot.getElementById("plugslist").innerHTML = this._entities().map((id) => this._rowHtml(id)).join("");
+        this._fillIcons();
       }
       this.shadowRoot.getElementById("areaslist").innerHTML = this._list("areas")
         .map(
@@ -2163,7 +2214,6 @@
       const open = this._open.has(entityId);
       const eid = esc(entityId);
       const name = plug ? (this._config.names || {})[entityId] || plug.name : entityId;
-      const icon = this._plugIcon(entityId);
       let sub = entityId;
       if (plug) sub = this._roomName(entityId, plug) || entityId;
       else if (this._listed) sub = this._t("ed_missing");
@@ -2171,7 +2221,7 @@
       const toggleLabel = this._t(open ? "ed_collapse" : "ed_expand");
       return `<div class="row" data-eid="${eid}">
         <div class="rhead">
-          <div class="ricon"><ha-icon icon="${esc(icon)}"></ha-icon></div>
+          <div class="ricon">${this._iconHtml(entityId)}</div>
           <div class="rname"><b>${esc(name)}</b><small class="${warn}">${esc(sub)}</small></div>
           <button type="button" class="icon ${open ? "open" : ""}" data-act="toggle" data-eid="${eid}" aria-expanded="${open}" aria-label="${esc(toggleLabel)}" title="${esc(toggleLabel)}">${EDITOR_ICON.chevron}</button>
           <button type="button" class="icon x" data-act="remove" data-eid="${eid}" aria-label="${esc(this._t("ed_remove"))}" title="${esc(this._t("ed_remove"))}">${EDITOR_ICON.close}</button>
@@ -2205,10 +2255,10 @@
       }
       return `<div class="more">
         ${extra}
-        <label class="chk"><input type="checkbox" data-act="lock" data-eid="${eid}" ${locked ? "checked" : ""} ${guard ? "disabled" : ""}>
-          <span><b>${esc(this._t("ed_lock"))}</b><small>${esc(this._t("ed_lock_help"))}</small></span></label>
-        <label class="chk"><input type="checkbox" data-act="guard" data-eid="${eid}" ${guard ? "checked" : ""}>
-          <span><b>${esc(this._t("ed_guard"))}</b><small>${esc(this._t("ed_guard_help"))}</small></span></label>
+        <label class="chk"><span><b>${esc(this._t("ed_lock"))}</b><small>${esc(this._t("ed_lock_help"))}</small></span>
+          <ha-switch data-act="lock" data-eid="${eid}" ${locked ? "checked" : ""} ${guard ? "disabled" : ""}></ha-switch></label>
+        <label class="chk"><span><b>${esc(this._t("ed_guard"))}</b><small>${esc(this._t("ed_guard_help"))}</small></span>
+          <ha-switch data-act="guard" data-eid="${eid}" ${guard ? "checked" : ""}></ha-switch></label>
       </div>`;
     }
 
@@ -2251,6 +2301,17 @@
 
     _onChange(ev) {
       const el = ev.target;
+      if (el.dataset && el.dataset.opt === "count") {
+        const config = Object.assign({}, this._config, { show_count: el.checked });
+        if (el.checked) delete config.show_count;
+        this._emit(config);
+        return;
+      }
+      if (el.dataset && el.dataset.opt === "hidden") {
+        this._showHidden = el.checked;
+        this._renderPicker();
+        return;
+      }
       const id = el.dataset && el.dataset.eid;
       if (!id) return;
       if (el.dataset.act === "lock") {
