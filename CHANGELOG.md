@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3] - 2026-12-23
+
+### Changed
+
+- Card editor: "Add" opens a searchable list with icons above the button, for plugs and areas.
+- Card editor: "Highlight power" moved below the own colour option.
+- Shorter help texts in the card editor.
+
 ## [0.5.2] - 2026-12-17
 
 ### Added

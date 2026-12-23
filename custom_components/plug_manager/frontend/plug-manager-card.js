@@ -6,7 +6,7 @@
  * which serves this file and stores all settings.
  */
 (() => {
-  const CARD_VERSION = "0.5.2";
+  const CARD_VERSION = "1.3";
   const CARD_TAG = "plug-manager-card";
   const EDITOR_TAG = "plug-manager-card-editor";
   if (customElements.get(CARD_TAG)) return;
@@ -1761,6 +1761,13 @@
     .btn { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); font: inherit; cursor: pointer; }
     .addbtn { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 18px; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent); color: var(--primary-color, #03a9f4); font: inherit; font-weight: 500; cursor: pointer; }
     .addbtn svg { width: 24px; height: 24px; fill: currentColor; }
+    .pick { margin-top: 12px; padding: 8px; border: 1px solid var(--divider-color, #d0d0d0); border-radius: 12px; }
+    .pick[hidden] { display: none; }
+    .pick input { width: 100%; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--divider-color, #b0b0b0); border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; }
+    .options { max-height: 280px; overflow-y: auto; margin-top: 6px; }
+    .option { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 52px; padding: 6px 4px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .option:hover, .option:focus-visible { background: var(--secondary-background-color, #eee); outline: none; }
+    .help.none { margin: 8px 4px; }
     .err { margin: 6px 0 0; color: var(--error-color, #db4437); font-size: 13px; }
   `;
 
@@ -1776,13 +1783,13 @@
       this._ready = false;
       this._listed = false;
       this._adding = "";
+      this._query = "";
       this._drafts = {}; // names typed but not saved yet, so a redraw never loses them
     }
 
     set hass(hass) {
       this._hass = hass;
       for (const form of this._forms || []) form.hass = hass;
-      if (this._picker) this._picker.hass = hass;
       if (!this._ready) this._start();
     }
 
@@ -1824,8 +1831,8 @@
       const section = (id, label, help, button) => `<section>
           <div class="label">${esc(label)}</div>
           <div class="list" id="${id}list"></div>
-          <button type="button" class="addbtn" data-add="${id}">${EDITOR_ICON.add}<span>${esc(button)}</span></button>
-          <div id="${id}pick"></div>
+          <div class="pick" id="${id}pick" hidden></div>
+          <button type="button" class="addbtn" data-add="${id}" aria-expanded="false">${EDITOR_ICON.add}<span>${esc(button)}</span></button>
           <p class="help">${esc(help)}</p>
         </section>`;
       this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><div class="root">
@@ -1858,6 +1865,10 @@
       root.addEventListener("change", (ev) => this._onChange(ev));
       root.addEventListener("input", (ev) => {
         const el = ev.target;
+        if (el.dataset && el.dataset.search !== undefined) {
+          this._query = el.value;
+          this._renderPicker();
+        }
         if (el.dataset && el.dataset.act === "name") this._drafts[el.dataset.eid] = el.value;
       });
       root.addEventListener("keydown", (ev) => {
@@ -1884,7 +1895,6 @@
       const schema = [
         { name: "price", selector: { number: { min: 0, step: 0.001, mode: "box" } } },
         { name: "currency", selector: { text: {} } },
-        { name: "power_badge", selector: { boolean: {} } },
         {
           name: "expand_style",
           selector: {
@@ -1898,46 +1908,77 @@
         { name: "custom_accent", selector: { boolean: {} } },
       ];
       if (Array.isArray(this._config.accent_color)) schema.push({ name: "accent_color", selector: { color_rgb: {} } });
+      schema.push({ name: "power_badge", selector: { boolean: {} } });
       schema.push({ name: "hide_help", selector: { boolean: {} } });
       return schema;
     }
 
-    // The picker opens under the "add" button and is thrown away after every pick.
+    // The list of things to add opens above the "add" button and closes after a pick.
     _showPicker(kind) {
-      for (const id of ["plugs", "areas"]) this.shadowRoot.getElementById(`${id}pick`).textContent = "";
-      this._picker = null;
       this._adding = this._adding === kind ? "" : kind;
+      this._query = "";
+      for (const id of ["plugs", "areas"]) {
+        const host = this.shadowRoot.getElementById(`${id}pick`);
+        host.hidden = this._adding !== id;
+        host.textContent = "";
+        this.shadowRoot.querySelector(`[data-add="${id}"]`).setAttribute("aria-expanded", String(this._adding === id));
+      }
       if (!this._adding) return;
-      const picker = document.createElement("ha-form");
-      picker.hass = this._hass;
-      picker.data = { add: "" };
-      picker.computeLabel = () => this._t(kind === "plugs" ? "ed_add" : "ed_add_area");
-      picker.addEventListener("value-changed", (ev) => {
-        ev.stopPropagation();
-        const value = ev.detail.value && ev.detail.value.add;
-        if (!value) return;
-        if (kind === "plugs") this._addPlug(value);
-        else this._addArea(value);
-        this._adding = "";
-        this.shadowRoot.getElementById(`${kind}pick`).textContent = "";
-        this._picker = null;
-      });
-      this._picker = picker;
-      this._pickerSchema();
-      this.shadowRoot.getElementById(`${kind}pick`).appendChild(picker);
+      const host = this.shadowRoot.getElementById(`${kind}pick`);
+      const label = esc(this._t("ed_search"));
+      host.innerHTML = `<input type="search" data-search placeholder="${label}" aria-label="${label}"><div class="options"></div>`;
+      this._renderPicker();
+      host.scrollIntoView({ block: "nearest" });
     }
 
-    _pickerSchema() {
-      if (!this._picker) return;
+    _pickerItems() {
+      const hass = this._hass || {};
+      const states = hass.states || {};
       if (this._adding === "areas") {
-        this._picker.schema = [{ name: "add", selector: { area: {} } }];
-        return;
+        const used = this._list("areas");
+        const all = this._listed ? this._areas : Object.values(hass.areas || {}).map((a) => ({ id: a.area_id, name: a.name }));
+        return all
+          .filter((a) => !used.includes(a.id))
+          .map((a) => ({ id: a.id, name: a.name || a.id, sub: "", icon: this._areaIcon(a.id) }));
       }
       const used = this._entities();
-      const offered = this._plugs.map((p) => p.entity_id).filter((id) => !used.includes(id));
-      const selector = { entity: { filter: { domain: "switch" } } };
-      if (this._listed) selector.entity.include_entities = offered.length ? offered : ["switch.none"];
-      this._picker.schema = [{ name: "add", selector }];
+      const all = this._listed
+        ? this._plugs.map((p) => ({ id: p.entity_id, name: p.name, sub: p.area || p.entity_id }))
+        : Object.keys(states)
+            .filter((id) => id.startsWith("switch."))
+            .map((id) => ({ id, name: states[id].attributes.friendly_name || id, sub: id }));
+      return all.filter((item) => !used.includes(item.id)).map((item) => Object.assign(item, { icon: this._plugIcon(item.id) }));
+    }
+
+    // Only the options are redrawn, so the search field keeps its text and focus.
+    _renderPicker() {
+      if (!this._adding) return;
+      const box = this.shadowRoot.querySelector(`#${this._adding}pick .options`);
+      if (!box) return;
+      const query = this._query.trim().toLowerCase();
+      const items = this._pickerItems().filter((i) => `${i.name} ${i.sub} ${i.id}`.toLowerCase().includes(query));
+      box.innerHTML = items.length
+        ? items
+            .map(
+              (i) => `<button type="button" class="option" data-act="pick" data-eid="${esc(i.id)}">
+            <span class="ricon"><ha-icon icon="${esc(i.icon)}"></ha-icon></span>
+            <span class="rname"><b>${esc(i.name)}</b>${i.sub ? `<small>${esc(i.sub)}</small>` : ""}</span>
+          </button>`,
+            )
+            .join("")
+        : `<p class="help none">${esc(this._t("ed_nothing"))}</p>`;
+    }
+
+    _plugIcon(entityId) {
+      const hass = this._hass || {};
+      const state = hass.states && hass.states[entityId];
+      const entry = hass.entities && hass.entities[entityId];
+      return (state && state.attributes && state.attributes.icon) || (entry && entry.icon) || "mdi:power-socket-eu";
+    }
+
+    _areaIcon(areaId) {
+      const area = this._hass && this._hass.areas && this._hass.areas[areaId];
+      return (area && area.icon) || "mdi:texture-box";
     }
 
     async _load() {
@@ -1974,7 +2015,7 @@
         accent_color: c.accent_color,
         hide_help: !!c.hide_help,
       };
-      this._pickerSchema();
+      this._renderPicker();
       this.shadowRoot.getElementById("err").textContent = this._error;
       this._renderLists();
     }
@@ -2104,7 +2145,7 @@
       this.shadowRoot.getElementById("areaslist").innerHTML = this._list("areas")
         .map(
           (id) => `<div class="row"><div class="rhead">
-            <div class="ricon"><ha-icon icon="mdi:texture-box"></ha-icon></div>
+            <div class="ricon"><ha-icon icon="${esc(this._areaIcon(id))}"></ha-icon></div>
             <div class="rname"><b>${esc(this._areaName(id))}</b></div>
             <button type="button" class="icon x" data-act="remove-area" data-eid="${esc(id)}" aria-label="${esc(this._t("ed_remove_area"))}" title="${esc(this._t("ed_remove_area"))}">${EDITOR_ICON.close}</button>
           </div></div>`,
@@ -2122,8 +2163,7 @@
       const open = this._open.has(entityId);
       const eid = esc(entityId);
       const name = plug ? (this._config.names || {})[entityId] || plug.name : entityId;
-      const state = this._hass && this._hass.states && this._hass.states[entityId];
-      const icon = (state && state.attributes && state.attributes.icon) || "mdi:power-socket-eu";
+      const icon = this._plugIcon(entityId);
       let sub = entityId;
       if (plug) sub = this._roomName(entityId, plug) || entityId;
       else if (this._listed) sub = this._t("ed_missing");
@@ -2182,6 +2222,13 @@
       if (!el) return;
       const id = el.dataset.eid;
       switch (el.dataset.act) {
+        case "pick": {
+          const kind = this._adding;
+          this._showPicker(kind); // closes the list
+          if (kind === "plugs") this._addPlug(id);
+          else this._addArea(id);
+          break;
+        }
         case "toggle":
           if (this._open.has(id)) this._open.delete(id);
           else this._open.add(id);
