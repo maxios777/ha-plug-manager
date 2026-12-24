@@ -137,6 +137,7 @@
     "guard_notice": "“{name}” was switched off although it is protected. Plug Manager switched it back on.",
     "guard_failed": "“{name}” is protected but is switched off and could not be kept on. Please check it.",
     "ed_cancel": "Cancel",
+    "protected": "Protected",
     "cfg_power_badge": "Highlight power",
     "card_description": "Family-friendly plug card: switch plugs, set timers and schedules, see consumption. Pick the plugs in the card editor.",
     "err_not_loaded": "Plug Manager is not set up.",
@@ -164,7 +165,6 @@
     "ed_style_accent": "Panel with a colour bar",
     "cfg_theme": "Theme (optional)",
     "cfg_theme_help": "Only for this card.",
-    "ed_theme_default": "No theme",
     "cfg_custom_accent": "Own colour",
     "cfg_custom_accent_help": "Colour of switches, buttons and the bar of an opened plug.",
     "cfg_accent_color": "Сolour"

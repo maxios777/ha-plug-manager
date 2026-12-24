@@ -329,6 +329,8 @@
     .sw.on .track { background: var(--pm-accent); }
     .sw.on .knob { left: 22px; }
     .sw ha-switch { pointer-events: none; }
+    .sched-fields { display: contents; }
+    .sched-fields:disabled :is(button, input, select, .check) { opacity: .45; cursor: default; }
     .sw:disabled { opacity: .4; cursor: default; }
 
     .detail { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--pm-border); }
@@ -874,7 +876,7 @@
       }
       const parts = [];
       if (plug.place) parts.push({ text: plug.place });
-      if (plug.locked) parts.push({ text: this._t("locked") });
+      if (plug.locked) parts.push({ text: this._t(plug.guard ? "protected" : "locked") });
       parts.push({ text: state.state === "on" ? this._t("on") : state.state === "off" ? this._t("off") : state.state });
       const power = plug.related && plug.related.power;
       if (power && state.state === "on" && isFinite(parseFloat(this._state(power)?.state))) {
@@ -1066,7 +1068,7 @@
 
     _detailHtml(plug) {
       const colA = plug.locked
-        ? `<div class="sec"><div class="info">${plug.guard ? ICON.shield : ICON.lock}<p>${esc(this._t("locked_info"))}</p></div></div>`
+        ? `<div class="sec"><div class="info">${plug.guard ? ICON.shield : ICON.lock}<p>${esc(this._t("locked_info"))}</p></div></div>` + this._scheduleHtml(plug)
         : this._timerHtml(plug) + this._scheduleHtml(plug);
       const colB = this._valuesHtml(plug) + (plug.locked ? "" : this._optionsHtml(plug));
       const two = colB ? "two" : "";
@@ -1274,16 +1276,18 @@
           </div>`
         : "";
       return `<div class="sec" data-key="schedule">
-        <div class="sec-head">${this._secTitle("schedule", ICON.clock, this._t("schedule"))}${badge}${this._switchHtml(schedule.enabled && schedule.slots.length > 0, "sched-enabled", plug.id, this._t("schedule_active"), schedule.slots.length ? "" : "disabled")}</div>
+        <div class="sec-head">${this._secTitle("schedule", ICON.clock, this._t("schedule"))}${badge}${this._switchHtml(schedule.enabled && schedule.slots.length > 0, "sched-enabled", plug.id, this._t("schedule_active"), schedule.slots.length && !plug.locked ? "" : "disabled")}</div>
         ${
           this._collapsed.schedule
             ? ""
             : `${problem}
         ${schedule.slots.length ? "" : `<p class="muted">${esc(this._t("no_times"))}</p>`}
+        <fieldset class="sched-fields" ${plug.locked ? "disabled" : ""}>
         <div class="slots ${schedule.enabled ? "" : "dim"}">${slots}</div>
         <button class="btn dashed" data-action="slot-add" data-id="${id}">${ICON.plus}<span>${esc(this._t("add_time"))}</span></button>
-        <label class="check"><ha-switch data-action="period-toggle" data-id="${id}" data-on="${period.enabled ? 1 : 0}" ${period.enabled ? "checked" : ""}></ha-switch><span>${esc(this._t("period"))}</span></label>
-        ${periodFields}`
+        <label class="check"><ha-switch data-action="period-toggle" data-id="${id}" data-on="${period.enabled ? 1 : 0}" ${period.enabled ? "checked" : ""} ${plug.locked ? "disabled" : ""}></ha-switch><span>${esc(this._t("period"))}</span></label>
+        ${periodFields}
+        </fieldset>`
         }
       </div>`;
     }
@@ -1798,8 +1802,8 @@
     input[type=text], select { width: 100%; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--divider-color, #b0b0b0); border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; }
     .btn { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); font: inherit; cursor: pointer; }
     .addbtn { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 18px; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent); color: var(--primary-color, #03a9f4); font: inherit; font-weight: 500; cursor: pointer; }
-    .addbtn[hidden] { display: none; }
-    .addbtn[data-cancel] { margin-left: 8px; }
+    .addbtn[aria-expanded="true"] { background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent); color: var(--error-color, #db4437); }
+    .addbtn[aria-expanded="true"] svg { transform: rotate(45deg); }
     .addbtn svg { width: 24px; height: 24px; fill: currentColor; }
     .pick { margin-top: 12px; padding: 8px; border: 1px solid var(--divider-color, #d0d0d0); border-radius: 12px; }
     .pick[hidden] { display: none; }
@@ -1878,7 +1882,6 @@
           <div class="list" id="${id}list"></div>
           <div class="pick" id="${id}pick" hidden></div>
           <button type="button" class="addbtn" data-add="${id}" aria-expanded="false">${EDITOR_ICON.add}<span>${esc(button)}</span></button>
-          <button type="button" class="addbtn" data-cancel="${id}" hidden><span>${esc(this._t("ed_cancel"))}</span></button>
           ${id === "plugs" ? `<label class="toggle below"><ha-switch data-opt="hidden"></ha-switch><span>${esc(this._t("ed_hidden"))}</span></label>` : ""}
           <p class="help">${esc(help)}</p>
         </section>`;
@@ -1940,7 +1943,7 @@
       const installed = Object.keys((this._hass && this._hass.themes && this._hass.themes.themes) || {});
       const chosen = this._config.theme;
       if (chosen && chosen !== "default" && !installed.includes(chosen)) installed.push(chosen);
-      return [{ value: "default", label: this._t("ed_theme_default") }, ...installed.sort().map((name) => ({ value: name, label: name }))];
+      return [{ value: "default", label: "\u00a0" }, ...installed.sort().map((name) => ({ value: name, label: name }))];
     }
 
     _restSignatureNow() {
@@ -1976,7 +1979,9 @@
       for (const id of ["plugs", "areas"]) {
         const host = this.shadowRoot.getElementById(`${id}pick`);
         host.hidden = this._adding !== id;
-        this.shadowRoot.querySelector(`[data-cancel="${id}"]`).hidden = this._adding !== id;
+        const open = this._adding === id;
+        const button = this.shadowRoot.querySelector(`[data-add="${id}"]`);
+        button.querySelector("span").textContent = this._t(open ? "ed_cancel" : id === "plugs" ? "ed_add" : "ed_add_area");
         host.textContent = "";
         this.shadowRoot.querySelector(`[data-add="${id}"]`).setAttribute("aria-expanded", String(this._adding === id));
       }
@@ -2309,10 +2314,6 @@
       const add = ev.target.closest("[data-add]");
       if (add) {
         this._showPicker(add.dataset.add);
-        return;
-      }
-      if (ev.target.closest("[data-cancel]")) {
-        this._showPicker(this._adding); // closes the list
         return;
       }
       const el = ev.target.closest("[data-act]");
