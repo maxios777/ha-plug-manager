@@ -182,6 +182,11 @@ class CountdownFlowTest(unittest.TestCase):
         (card,) = logic.find_cards(config)
         self.assertEqual(logic.card_claims(card, plugs), {"a": "guard", "b": "shown"})
 
+    def test_schedule_without_times_is_off(self):
+        logic = self.module.logic
+        self.assertFalse(logic.default_schedule()["enabled"])
+        self.assertFalse(logic.validate_schedule({"enabled": True, "slots": []})["enabled"])
+
     def test_invalid_duration(self):
         for bad in (0, 6000, -1):
             with self.subTest(bad=bad), self.assertRaises(ValueError):

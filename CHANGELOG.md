@@ -16,6 +16,7 @@
 - Deleting a card or a whole dashboard releases its plugs: the server reads the saved dashboards. If one of
   them cannot be read, nothing is removed.
 - Copies of a card with the same `card_id` no longer overwrite each other.
+- The timer switch is off for a plug without any times; it turns on when the first time is added.
 - The editor preview and dashboard edit mode no longer send unsaved changes to the server.
 
 ## [1.2] - 2026-12-23

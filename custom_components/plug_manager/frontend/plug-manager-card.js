@@ -328,6 +328,7 @@
     .sw.on .track { background: var(--pm-accent); }
     .sw.on .knob { left: 22px; }
     .sw ha-switch { pointer-events: none; }
+    .sw:disabled { opacity: .4; cursor: default; }
 
     .detail { display: grid; grid-template-columns: minmax(0, 1fr); border-top: 1px solid var(--pm-border); }
     @container pmcard (min-width: 640px) {
@@ -1272,7 +1273,7 @@
           </div>`
         : "";
       return `<div class="sec" data-key="schedule">
-        <div class="sec-head">${this._secTitle("schedule", ICON.clock, this._t("schedule"))}${badge}${this._switchHtml(schedule.enabled, "sched-enabled", plug.id, this._t("schedule_active"))}</div>
+        <div class="sec-head">${this._secTitle("schedule", ICON.clock, this._t("schedule"))}${badge}${this._switchHtml(schedule.enabled && schedule.slots.length > 0, "sched-enabled", plug.id, this._t("schedule_active"), schedule.slots.length ? "" : "disabled")}</div>
         ${
           this._collapsed.schedule
             ? ""
@@ -1595,10 +1596,11 @@
     _editSchedule(id, mutate) {
       const plug = this._plug(id);
       if (!plug) return;
-      const next = clone(this._schedule(plug) || { enabled: true, slots: [] });
+      const next = clone(this._schedule(plug) || { enabled: false, slots: [] });
       next.slots = next.slots || [];
       next.period = next.period || { enabled: false, from: null, to: null };
       mutate(next);
+      if (!next.slots.length) next.enabled = false;
       const rev = ((this._drafts[id] && this._drafts[id].rev) || 0) + 1;
       this._drafts[id] = { schedule: next, rev };
       this._saveState[id] = "pending";
