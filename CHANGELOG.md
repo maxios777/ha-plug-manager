@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.2] - 2026-12-24
+
+### Changed
+
+- Switch-off protection belongs to the plug and shows on every card. It is applied when the card is saved.
+- Turning protection on switches the timer off (it is kept) and cancels the countdown.
+- A protected plug is switched on again after 3, 10 and 30 seconds, also when it comes back from being
+  unreachable. If that fails, or it keeps switching off, a notification says so.
+- Locked and protected plugs are highlighted while on; protected plugs show a shield.
+- Card editor: a "Cancel" button closes the list of things to add.
+- The lock description no longer says that administrators can switch a locked plug.
+
 ## [1.2.1] - 2026-12-24
 
 ### Changed

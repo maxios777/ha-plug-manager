@@ -6,7 +6,7 @@
  * which serves this file and stores all settings.
  */
 (() => {
-  const CARD_VERSION = "1.2.1";
+  const CARD_VERSION = "1.2.2";
   const CARD_TAG = "plug-manager-card";
   const EDITOR_TAG = "plug-manager-card-editor";
   if (customElements.get(CARD_TAG)) return;
@@ -65,6 +65,7 @@
 
   const ICON = {
     plug: svg('<path d="M9 2v6M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0V8z"/><path d="M12 18v4"/>', 22),
+    shield: '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true"><path d="M21,11C21,16.55 17.16,21.74 12,23C6.84,21.74 3,16.55 3,11V5L12,1L21,5V11M12,21C15.75,20 19,15.54 19,11.22V6.3L12,3.18L5,6.3V11.22C5,15.54 8.25,20 12,21M14.8,11V9.5C14.8,8.1 13.4,7 12,7C10.6,7 9.2,8.1 9.2,9.5V11C8.6,11 8,11.6 8,12.2V15.7C8,16.4 8.6,17 9.2,17H14.7C15.4,17 16,16.4 16,15.8V12.3C16,11.6 15.4,11 14.8,11M13.5,11H10.5V9.5C10.5,8.7 11.2,8.2 12,8.2C12.8,8.2 13.5,8.7 13.5,9.5V11Z"/></svg>',
     lock: svg('<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>', 22),
     down: svg('<path d="M6 9l6 6 6-6"/>'),
     up: svg('<path d="M6 15l6-6 6 6"/>'),
@@ -989,28 +990,28 @@
       const cardId = typeof this._config.card_id === "string" ? this._config.card_id : "";
       const ids = this._pickedIds();
       const locked = this._entityList("locked_entities");
-      const guard = this._entityList("guard_entities");
+      const changed = this._config.guard_changes || {};
+      const guardChanges = {};
       const jobs = [];
       const claims = {};
       for (const plug of this._plugs) {
         const picked = ids.includes(plug.entity_id);
         if (!picked && !(!plug.hidden && this._areaList().length && this._inArea(plug))) continue;
         if (!picked) claims[plug.id] = "shown";
+        if (changed[plug.entity_id]) guardChanges[plug.id] = changed[plug.entity_id];
         const changes = {};
         if (plug.is_new || !plug.known) changes.known = true;
         if (!plug.visible) changes.visible = true;
         if (picked) {
-          const wantGuard = guard.includes(plug.entity_id);
-          const wantLocked = wantGuard || locked.includes(plug.entity_id);
-          claims[plug.id] = wantGuard ? "guard" : wantLocked ? "locked" : "shown";
+          const wantLocked = locked.includes(plug.entity_id);
+          claims[plug.id] = wantLocked ? "locked" : "shown";
           // Cards without card_id (made before it existed) can only add locks, never lift them.
           if (!cardId && wantLocked && !plug.locked) changes.locked = true;
-          if (!cardId && wantGuard && !plug.guard) changes.guard = true;
         }
         if (Object.keys(changes).length) jobs.push([plug.id, changes]);
       }
-      const signature = JSON.stringify([jobs, cardId ? claims : null]);
-      const claimsSignature = JSON.stringify(claims);
+      const signature = JSON.stringify([jobs, cardId ? [claims, guardChanges] : null]);
+      const claimsSignature = JSON.stringify([claims, guardChanges]);
       const claimsChanged = !!cardId && claimsSignature !== this._lastClaims;
       if (!jobs.length && !claimsChanged) {
         this._lastSync = "";
@@ -1024,7 +1025,7 @@
           await this._hass.callWS(Object.assign({ type: "plug_manager/configure", plug_id: id }, changes));
         }
         if (claimsChanged) {
-          await this._hass.callWS({ type: "plug_manager/claims", card_id: cardId, claims });
+          await this._hass.callWS({ type: "plug_manager/claims", card_id: cardId, claims, guard: guardChanges });
           this._lastClaims = claimsSignature;
         }
       } catch (err) {
@@ -1048,9 +1049,9 @@
       const unavailable = !state || state.state === "unavailable" || state.state === "unknown";
       const expanded = this._ui.expanded === plug.id;
       let control = "";
-      if (plug.locked) control = `<span class="lock" role="img" aria-label="${esc(this._t("locked"))}">${ICON.lock}</span>`;
+      if (plug.locked) control = `<span class="lock" role="img" aria-label="${esc(this._t(plug.guard ? "ed_guard" : "locked"))}">${plug.guard ? ICON.shield : ICON.lock}</span>`;
       else if (!unavailable) control = this._switchHtml(on, "switch", plug.id, this._t(on ? "turn_off" : "turn_on", { name: plug.label }));
-      const iconClass = on && !plug.locked ? "on" : "";
+      const iconClass = on ? "on" : "";
       const style = ["panel", "accent"].includes(this._config.expand_style) ? ` st-${this._config.expand_style}` : "";
       return `<div class="plug ${expanded ? `expanded${style}` : ""}" data-key="plug-${esc(plug.id)}">
         <div class="plug-head">
@@ -1065,7 +1066,7 @@
 
     _detailHtml(plug) {
       const colA = plug.locked
-        ? `<div class="sec"><div class="info">${ICON.lock}<p>${esc(this._t("locked_info"))}</p></div></div>`
+        ? `<div class="sec"><div class="info">${plug.guard ? ICON.shield : ICON.lock}<p>${esc(this._t("locked_info"))}</p></div></div>`
         : this._timerHtml(plug) + this._scheduleHtml(plug);
       const colB = this._valuesHtml(plug) + (plug.locked ? "" : this._optionsHtml(plug));
       const two = colB ? "two" : "";
@@ -1797,6 +1798,8 @@
     input[type=text], select { width: 100%; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--divider-color, #b0b0b0); border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; }
     .btn { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); font: inherit; cursor: pointer; }
     .addbtn { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 18px; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent); color: var(--primary-color, #03a9f4); font: inherit; font-weight: 500; cursor: pointer; }
+    .addbtn[hidden] { display: none; }
+    .addbtn[data-cancel] { margin-left: 8px; }
     .addbtn svg { width: 24px; height: 24px; fill: currentColor; }
     .pick { margin-top: 12px; padding: 8px; border: 1px solid var(--divider-color, #d0d0d0); border-radius: 12px; }
     .pick[hidden] { display: none; }
@@ -1875,6 +1878,7 @@
           <div class="list" id="${id}list"></div>
           <div class="pick" id="${id}pick" hidden></div>
           <button type="button" class="addbtn" data-add="${id}" aria-expanded="false">${EDITOR_ICON.add}<span>${esc(button)}</span></button>
+          <button type="button" class="addbtn" data-cancel="${id}" hidden><span>${esc(this._t("ed_cancel"))}</span></button>
           ${id === "plugs" ? `<label class="toggle below"><ha-switch data-opt="hidden"></ha-switch><span>${esc(this._t("ed_hidden"))}</span></label>` : ""}
           <p class="help">${esc(help)}</p>
         </section>`;
@@ -1972,6 +1976,7 @@
       for (const id of ["plugs", "areas"]) {
         const host = this.shadowRoot.getElementById(`${id}pick`);
         host.hidden = this._adding !== id;
+        this.shadowRoot.querySelector(`[data-cancel="${id}"]`).hidden = this._adding !== id;
         host.textContent = "";
         this.shadowRoot.querySelector(`[data-add="${id}"]`).setAttribute("aria-expanded", String(this._adding === id));
       }
@@ -2186,6 +2191,7 @@
         Object.assign({}, this._config, {
           names: prune("names"),
           rooms: prune("rooms"),
+          guard_changes: prune("guard_changes"),
           entities: without("entities"),
           locked_entities: without("locked_entities"),
           guard_entities: without("guard_entities"),
@@ -2226,10 +2232,18 @@
       return !!state && state.state === "on";
     }
 
+    // Protection belongs to the plug: the server's value, unless this card holds a newer change.
+    _guardOn(entityId) {
+      const plug = this._plugFor(entityId);
+      const change = (this._config.guard_changes || {})[entityId];
+      if (change && change[1] > ((plug && plug.guard_seq) || 0)) return !!change[0];
+      return !!(plug && plug.guard);
+    }
+
     // Protection can only be switched on while the plug is on; switching it off always works.
     _updateGuardSwitches() {
       for (const el of this.shadowRoot.querySelectorAll('ha-switch[data-act="guard"]')) {
-        el.disabled = !this._list("guard_entities").includes(el.dataset.eid) && !this._isOn(el.dataset.eid);
+        el.disabled = !this._guardOn(el.dataset.eid) && !this._isOn(el.dataset.eid);
       }
     }
 
@@ -2261,7 +2275,7 @@
 
     _moreHtml(entityId, plug) {
       const eid = esc(entityId);
-      const guard = this._list("guard_entities").includes(entityId);
+      const guard = this._guardOn(entityId);
       const locked = guard || this._list("locked_entities").includes(entityId);
       let extra = "";
       if (plug) {
@@ -2295,6 +2309,10 @@
       const add = ev.target.closest("[data-add]");
       if (add) {
         this._showPicker(add.dataset.add);
+        return;
+      }
+      if (ev.target.closest("[data-cancel]")) {
+        this._showPicker(this._adding); // closes the list
         return;
       }
       const el = ev.target.closest("[data-act]");
@@ -2351,10 +2369,11 @@
           this._updateGuardSwitches();
           return;
         }
-        // Protected plugs are locked as well; unticking protection keeps the lock.
-        const config = Object.assign({}, this._config, { guard_entities: this._setFlag(id, "guard_entities", el.checked) });
-        if (el.checked) config.locked_entities = this._setFlag(id, "locked_entities", true);
-        this._emit(config);
+        const plug = this._plugFor(id);
+        const changes = Object.assign({}, this._config.guard_changes);
+        const last = Math.max((plug && plug.guard_seq) || 0, (changes[id] && changes[id][1]) || 0);
+        changes[id] = [el.checked, Math.max(Date.now(), last + 1)];
+        this._emit(Object.assign({}, this._config, { guard_changes: changes }));
       } else if (el.dataset.act === "room") {
         this._setRoom(id, el.value);
       } else if (el.dataset.act === "name") {

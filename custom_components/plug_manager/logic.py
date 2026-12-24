@@ -516,13 +516,23 @@ def card_claims(card: dict, plugs: list[dict]) -> dict[str, str]:
         in_area = not plug["hidden"] and (
             (plug["area_id"] or "").lower() in areas or (plug["area"] or "").strip().lower() in areas
         )
-        if entity_id in guard:
-            claims[plug["id"]] = "guard"
-        elif entity_id in locked:
+        if entity_id in locked:
             claims[plug["id"]] = "locked"
         elif entity_id in picked or (areas and in_area):
             claims[plug["id"]] = "shown"
     return claims
+
+
+def guard_changes(card: dict) -> dict[str, tuple[bool, int]]:
+    """Return {entity id: (protected, change number)} stored in a card."""
+    value = card.get("guard_changes")
+    if not isinstance(value, dict):
+        return {}
+    return {
+        entity_id: (bool(change[0]), change[1])
+        for entity_id, change in value.items()
+        if isinstance(change, list) and len(change) == 2 and isinstance(change[1], int)
+    }
 
 
 def merge_claims(first: dict[str, str], second: dict[str, str]) -> dict[str, str]:

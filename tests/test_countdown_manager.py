@@ -142,7 +142,7 @@ class CountdownFlowTest(unittest.TestCase):
     def test_plug_is_released_only_by_the_last_card(self):
         self.manager._async_update_guard = lambda: None
         self.manager._async_notify = lambda: None
-        self.manager.async_set_claims("one", {"a": "guard"})
+        self.manager.async_set_claims("one", {"a": "locked"})
         self.manager.async_set_claims("two", {"a": "shown"})
         self.manager.async_set_countdown("a", 10, True)
         conf = self.manager._conf["a"]
@@ -160,12 +160,12 @@ class CountdownFlowTest(unittest.TestCase):
     def test_dashboards_decide_and_moving_a_plug_keeps_it(self):
         self.manager._async_update_guard = lambda: None
         self.manager._async_notify = lambda: None
-        self.manager.async_set_claims("one", {"a": "guard"})
+        self.manager.async_set_claims("one", {"a": "shown"}, {"a": (True, 5)})
         conf = self.manager._conf["a"]
         conf["schedule"] = {**conf["schedule"], "enabled": True}
         self.manager._async_replace_claims({"one": {}, "two": {"a": "shown"}})
         self.assertTrue(conf["schedule"]["enabled"])
-        self.assertFalse(conf["guard"])
+        self.assertTrue(conf["guard"])  # moved to another card, still protected
         self.manager._async_replace_claims({"two": {}})
         self.assertFalse(conf["schedule"]["enabled"])
 
@@ -180,12 +180,28 @@ class CountdownFlowTest(unittest.TestCase):
             {"id": "c", "entity_id": "switch.c", "area_id": "hall", "area": "Hall", "hidden": False},
         ]
         (card,) = logic.find_cards(config)
-        self.assertEqual(logic.card_claims(card, plugs), {"a": "guard", "b": "shown"})
+        self.assertEqual(logic.card_claims(card, plugs), {"a": "shown", "b": "shown"})
 
     def test_schedule_without_times_is_off(self):
         logic = self.module.logic
         self.assertFalse(logic.default_schedule()["enabled"])
         self.assertFalse(logic.validate_schedule({"enabled": True, "slots": []})["enabled"])
+
+    def test_protection_is_shared_and_stops_timers(self):
+        self.manager._async_update_guard = self.manager._async_notify = lambda: None
+        self.manager._async_protect_if_off = lambda plug_id: None
+        self.manager.async_set_claims("one", {"a": "shown"})
+        self.manager.async_set_countdown("a", 10, True)
+        conf = self.manager._conf["a"]
+        conf["schedule"] = {**conf["schedule"], "enabled": True}
+        self.manager.async_apply_guard("a", True, 10)
+        self.assertTrue(conf["guard"] and conf["locked"])
+        self.assertFalse(conf["schedule"]["enabled"])
+        self.assertIsNone(conf["countdown"]["end"])
+        self.manager.async_apply_guard("a", False, 9)  # older change from another card
+        self.assertTrue(conf["guard"])
+        self.manager.async_apply_guard("a", False, 11)
+        self.assertFalse(conf["guard"] or conf["locked"])
 
     def test_invalid_duration(self):
         for bad in (0, 6000, -1):

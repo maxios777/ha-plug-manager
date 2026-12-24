@@ -1,7 +1,7 @@
 """Constants for Plug Manager."""
 
 DOMAIN = "plug_manager"
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 
 STORAGE_KEY = "plug_manager.plugs"
 STORAGE_VERSION = 1
@@ -17,4 +17,9 @@ DATA_FRONTEND = "plug_manager_frontend_registered"
 DATA_WEBSOCKET = "plug_manager_websocket_registered"
 
 # Seconds to wait before a protected plug is switched back on.
-GUARD_DELAY = 2
+# Protection: waits before each attempt to switch on again, and before checking the result.
+GUARD_RETRY_DELAYS = (3, 10, 30)
+GUARD_CHECK_DELAY = 2
+# A plug that keeps switching off (overload?) is left off after this many restores in the window.
+GUARD_MAX_RESTORES = 3
+GUARD_WINDOW = 600

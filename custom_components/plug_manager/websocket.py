@@ -121,7 +121,8 @@ def ws_configure(
     {
         vol.Required("type"): "plug_manager/claims",
         vol.Required("card_id"): vol.All(str, vol.Length(min=1, max=64)),
-        vol.Required("claims"): {str: vol.In(["shown", "locked", "guard"])},
+        vol.Required("claims"): {str: vol.In(["shown", "locked"])},
+        vol.Optional("guard"): {str: vol.ExactSequence([bool, int])},
     }
 )
 @websocket_api.require_admin
@@ -135,7 +136,7 @@ def ws_claims(
     claims = {
         plug_id: kind for plug_id, kind in msg["claims"].items() if manager.is_plug(plug_id)
     }
-    manager.async_set_claims(msg["card_id"], claims)
+    manager.async_set_claims(msg["card_id"], claims, msg.get("guard"))
     connection.send_result(msg["id"])
 
 
