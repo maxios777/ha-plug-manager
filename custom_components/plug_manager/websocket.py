@@ -121,7 +121,7 @@ def ws_configure(
     {
         vol.Required("type"): "plug_manager/claims",
         vol.Required("card_id"): vol.All(str, vol.Length(min=1, max=64)),
-        vol.Required("claims"): {str: vol.In(["locked", "guard"])},
+        vol.Required("claims"): {str: vol.In(["shown", "locked", "guard"])},
     }
 )
 @websocket_api.require_admin
@@ -129,7 +129,7 @@ def ws_configure(
 def ws_claims(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Set which plugs one card locks or protects (admins only)."""
+    """Set which plugs one card shows, locks or protects (admins only)."""
     if (manager := _manager(hass, connection, msg)) is None:
         return
     claims = {

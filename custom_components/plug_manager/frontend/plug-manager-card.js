@@ -6,7 +6,7 @@
  * which serves this file and stores all settings.
  */
 (() => {
-  const CARD_VERSION = "1.2";
+  const CARD_VERSION = "1.2.1";
   const CARD_TAG = "plug-manager-card";
   const EDITOR_TAG = "plug-manager-card-editor";
   if (customElements.get(CARD_TAG)) return;
@@ -475,6 +475,16 @@
       this._applyLook();
       this._scheduleRender();
       this._syncConfig();
+    }
+
+    // Set by Home Assistant while the card is only a preview.
+    set preview(value) {
+      this._preview = !!value;
+      if (!this._preview) this._syncConfig();
+    }
+
+    get preview() {
+      return !!this._preview;
     }
 
     // Theme and accent colour of this card only; the rest of the interface keeps its theme.
@@ -972,7 +982,8 @@
     // as one card asks for it and lifts it when the last card drops the plug. The area only
     // shares plugs, it never changes locks.
     async _syncConfig() {
-      if (this._syncing || !this._plugs || !this._hass || this._isLegacy()) return;
+      // The editor preview and edit mode show unsaved changes: nothing goes to the server then.
+      if (this._preview || this._syncing || !this._plugs || !this._hass || this._isLegacy()) return;
       if (!this._isAdmin || (this._hass.user && this._hass.user.is_admin === false)) return;
       const cardId = typeof this._config.card_id === "string" ? this._config.card_id : "";
       const ids = this._pickedIds();
@@ -983,13 +994,14 @@
       for (const plug of this._plugs) {
         const picked = ids.includes(plug.entity_id);
         if (!picked && !(!plug.hidden && this._areaList().length && this._inArea(plug))) continue;
+        if (!picked) claims[plug.id] = "shown";
         const changes = {};
         if (plug.is_new || !plug.known) changes.known = true;
         if (!plug.visible) changes.visible = true;
         if (picked) {
           const wantGuard = guard.includes(plug.entity_id);
           const wantLocked = wantGuard || locked.includes(plug.entity_id);
-          if (wantLocked) claims[plug.id] = wantGuard ? "guard" : "locked";
+          claims[plug.id] = wantGuard ? "guard" : wantLocked ? "locked" : "shown";
           // Cards without card_id (made before it existed) can only add locks, never lift them.
           if (!cardId && wantLocked && !plug.locked) changes.locked = true;
           if (!cardId && wantGuard && !plug.guard) changes.guard = true;
@@ -1814,7 +1826,10 @@
     set hass(hass) {
       this._hass = hass;
       for (const form of this._forms || []) form.hass = hass;
-      if (this._ready) this._fillIcons();
+      if (this._ready) {
+        this._fillIcons();
+        this._updateGuardSwitches();
+      }
       if (!this._ready) this._start();
     }
 
@@ -2204,6 +2219,18 @@
         .join("");
     }
 
+    _isOn(entityId) {
+      const state = this._hass && this._hass.states && this._hass.states[entityId];
+      return !!state && state.state === "on";
+    }
+
+    // Protection can only be switched on while the plug is on; switching it off always works.
+    _updateGuardSwitches() {
+      for (const el of this.shadowRoot.querySelectorAll('ha-switch[data-act="guard"]')) {
+        el.disabled = !this._list("guard_entities").includes(el.dataset.eid) && !this._isOn(el.dataset.eid);
+      }
+    }
+
     _roomName(entityId, plug) {
       const id = (this._config.rooms || {})[entityId];
       return id ? this._areaName(id) : plug.area;
@@ -2240,9 +2267,9 @@
         const rooms = this._config.rooms || {};
         const draft = this._drafts[entityId];
         const shown = draft !== undefined ? draft : names[entityId] || plug.name;
-        const chosen = rooms[entityId] || "";
+        const chosen = rooms[entityId] || plug.area_id || "";
         const options =
-          `<option value="" ${chosen ? "" : "selected"}>${esc(this._t("ed_room_default"))}</option>` +
+          (plug.area_id ? "" : `<option value="" ${chosen ? "" : "selected"}>${esc(this._t("ed_room_none"))}</option>`) +
           this._areas
             .map((a) => `<option value="${esc(a.id)}" ${a.id === chosen ? "selected" : ""}>${esc(a.name)}</option>`)
             .join("");
@@ -2258,7 +2285,7 @@
         <label class="chk"><span><b>${esc(this._t("ed_lock"))}</b><small>${esc(this._t("ed_lock_help"))}</small></span>
           <ha-switch data-act="lock" data-eid="${eid}" ${locked ? "checked" : ""} ${guard ? "disabled" : ""}></ha-switch></label>
         <label class="chk"><span><b>${esc(this._t("ed_guard"))}</b><small>${esc(this._t("ed_guard_help"))}</small></span>
-          <ha-switch data-act="guard" data-eid="${eid}" ${guard ? "checked" : ""}></ha-switch></label>
+          <ha-switch data-act="guard" data-eid="${eid}" ${guard ? "checked" : ""} ${!guard && !this._isOn(entityId) ? "disabled" : ""}></ha-switch></label>
       </div>`;
     }
 
@@ -2317,6 +2344,11 @@
       if (el.dataset.act === "lock") {
         this._emit(Object.assign({}, this._config, { locked_entities: this._setFlag(id, "locked_entities", el.checked) }));
       } else if (el.dataset.act === "guard") {
+        if (el.checked && !this._isOn(id)) {
+          el.checked = false;
+          this._updateGuardSwitches();
+          return;
+        }
         // Protected plugs are locked as well; unticking protection keeps the lock.
         const config = Object.assign({}, this._config, { guard_entities: this._setFlag(id, "guard_entities", el.checked) });
         if (el.checked) config.locked_entities = this._setFlag(id, "locked_entities", true);
@@ -2344,7 +2376,9 @@
 
     _setRoom(entityId, areaId) {
       const rooms = Object.assign({}, this._config.rooms);
-      if (areaId) rooms[entityId] = areaId;
+      const own = this._plugFor(entityId);
+      // The plug's own room is not stored, so the card keeps following Home Assistant.
+      if (areaId && !(own && own.area_id === areaId)) rooms[entityId] = areaId;
       else delete rooms[entityId];
       this._emit(Object.assign({}, this._config, { rooms }), false);
       const plug = this._plugFor(entityId);

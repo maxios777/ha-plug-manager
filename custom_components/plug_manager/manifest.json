@@ -1,6 +1,7 @@
 {
   "domain": "plug_manager",
   "name": "Plug Manager",
+  "after_dependencies": ["lovelace"],
   "codeowners": ["@ESDN83"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "websocket_api"],
@@ -10,5 +11,5 @@
   "issue_tracker": "https://github.com/ESDN83/ha-plug-manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.2"
+  "version": "1.2.1"
 }

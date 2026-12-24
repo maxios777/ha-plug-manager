@@ -98,8 +98,11 @@ class PlugManager:
         self.hass = hass
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._conf: dict[str, dict[str, Any]] = {}
-        # Which card locks or protects which plug: {card_id: {plug_id: "locked" | "guard"}}.
+        # Which card shows, locks or protects which plug: {card_id: {plug_id: "shown" | "locked" | "guard"}}.
         self._claims: dict[str, dict[str, str]] = {}
+        # What the saved dashboards say, per card; None until they have been read.
+        self._dashboard_claims: dict[str, dict[str, str]] | None = None
+        self._reconcile_unsub: CALLBACK_TYPE | None = None
         self._listeners: set[Callable[[], None]] = set()
         self._unsubs: list[CALLBACK_TYPE] = []
         self._guard_unsub: CALLBACK_TYPE | None = None
@@ -132,7 +135,7 @@ class PlugManager:
                 self._claims[card_id] = {
                     plug_id: kind
                     for plug_id, kind in claims.items()
-                    if kind in ("locked", "guard")
+                    if kind in ("shown", "locked", "guard")
                 }
         for plug_id, stored in (data.get("plugs") or {}).items():
             conf = _default_conf()
@@ -164,6 +167,10 @@ class PlugManager:
         self._unsubs.append(
             self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._async_hass_stop)
         )
+        for event_type in ("lovelace_updated", "panels_updated"):
+            self._unsubs.append(
+                self.hass.bus.async_listen(event_type, self._async_dashboards_changed)
+            )
         self._unsubs.append(async_at_started(self.hass, self._async_started))
         self._async_update_guard()
 
@@ -175,7 +182,7 @@ class PlugManager:
         for unsub in self._countdown_unsubs.values():
             unsub()
         self._countdown_unsubs.clear()
-        for attr in ("_guard_unsub", "_notify_unsub", "_watch_unsub"):
+        for attr in ("_guard_unsub", "_notify_unsub", "_watch_unsub", "_reconcile_unsub"):
             if unsub := getattr(self, attr):
                 unsub()
                 setattr(self, attr, None)
@@ -207,6 +214,7 @@ class PlugManager:
         self._async_save()
         self._async_update_watch()
         self._async_apply_pending()
+        self._async_dashboards_changed()
 
     def _data_to_save(self) -> dict[str, Any]:
         return {
@@ -250,6 +258,79 @@ class PlugManager:
 
     @callback
     def _async_registry_updated(self, _event: Event) -> None:
+        self._async_update_guard()
+        self._async_notify()
+        if self._dashboard_claims is not None:  # a plug may have moved to another room
+            self._async_dashboards_changed()
+
+    # ------------------------------------------------------------------
+    # Cards on the saved dashboards
+    # ------------------------------------------------------------------
+
+    @callback
+    def _async_dashboards_changed(self, _event: Event | None = None) -> None:
+        """Read the dashboards again shortly (several changes are handled together)."""
+        if self._reconcile_unsub is not None:
+            self._reconcile_unsub()
+
+        @callback
+        def fire(_now: datetime) -> None:
+            self._reconcile_unsub = None
+            self.hass.async_create_task(self._async_reconcile())
+
+        self._reconcile_unsub = async_call_later(self.hass, 1, fire)
+
+    async def _async_dashboard_cards(self) -> list[dict] | None:
+        """All Plug Manager cards of all dashboards, or None if anything could not be read."""
+        data = self.hass.data.get("lovelace")
+        dashboards = getattr(data, "dashboards", None)
+        if dashboards is None and isinstance(data, dict):
+            dashboards = data.get("dashboards")
+        if not dashboards or self.hass.config.recovery_mode:
+            return None
+        cards: list[dict] = []
+        for url_path, dashboard in list(dashboards.items()):
+            try:
+                cards += logic.find_cards(await dashboard.async_load(False))
+            except Exception as err:  # noqa: BLE001 - when in doubt nothing is removed
+                # A storage dashboard without a saved config is auto-generated: no cards of ours.
+                if type(err).__name__ == "ConfigNotFound" and getattr(dashboard, "mode", None) != "yaml":
+                    continue
+                _LOGGER.warning("Could not read dashboard %s, cards are not cleaned up: %s", url_path, err)
+                return None
+        return cards
+
+    async def _async_reconcile(self) -> None:
+        """Bring locks, protection and timers in line with the cards that really exist."""
+        if (cards := await self._async_dashboard_cards()) is None:
+            self._dashboard_claims = None
+            return
+        plugs = []
+        for item in self._async_scan():
+            entry, device = item["entry"], item["device"]
+            area_id = entry.area_id or (device.area_id if device else None)
+            area = ar.async_get(self.hass).async_get_area(area_id) if area_id else None
+            plugs.append(
+                {
+                    "id": entry.id,
+                    "entity_id": entry.entity_id,
+                    "area_id": area_id,
+                    "area": area.name if area else None,
+                    "hidden": entry.hidden_by is not None,
+                }
+            )
+        found: dict[str, dict[str, str]] = {}
+        for card in cards:
+            # Copies of a card share its id: their claims are added up.
+            card_id = str(card.get("card_id") or "_no_id")
+            found[card_id] = logic.merge_claims(found.get(card_id, {}), logic.card_claims(card, plugs))
+        self._dashboard_claims = found
+        self._async_replace_claims({card_id: found.get(card_id, {}) for card_id in set(self._claims) | set(found)})
+        for claims in found.values():
+            for plug_id in claims:
+                conf = self._conf.setdefault(plug_id, _default_conf())
+                conf["known"] = conf["visible"] = True
+        self._async_save()
         self._async_update_guard()
         self._async_notify()
 
@@ -459,26 +540,61 @@ class PlugManager:
 
     @callback
     def async_set_claims(self, card_id: str, claims: dict[str, str]) -> None:
-        """Remember which plugs a card locks or protects (admins only, checked by the caller).
+        """Remember which plugs a card shows, locks or protects (admins only, checked by the caller).
 
-        A plug stays locked/protected as long as at least one card asks for it; once the last
-        card drops it, the lock and the protection are removed.
+        A plug stays locked/protected as long as at least one card asks for it. Once the last
+        card drops the plug, it is released (see _async_release).
         """
-        previous = self._claims.get(card_id, {})
-        if previous == claims:
+        if self._dashboard_claims is not None and card_id in self._dashboard_claims:
+            # The saved dashboards know better than one open copy of the card.
+            self._async_dashboards_changed()
             return
-        if claims:
-            self._claims[card_id] = dict(claims)
-        else:
-            self._claims.pop(card_id, None)
-        for plug_id in set(previous) | set(claims):
+        self._async_replace_claims({card_id: claims})
+
+    @callback
+    def _async_replace_claims(self, updates: dict[str, dict[str, str]]) -> None:
+        """Set the claims of several cards at once, so a plug moved between cards stays."""
+        ent_reg = er.async_get(self.hass)
+        affected: set[str] = set()
+        for card_id, wanted in updates.items():
+            previous = self._claims.get(card_id, {})
+            # A disabled entity is missing from the list but was not removed by anybody.
+            claims = dict(wanted)
+            for plug_id, kind in previous.items():
+                entry = ent_reg.async_get(plug_id)
+                if plug_id not in claims and entry is not None and entry.disabled_by is not None:
+                    claims[plug_id] = kind
+            if previous == claims:
+                continue
+            affected |= set(previous) | set(claims)
+            if claims:
+                self._claims[card_id] = claims
+            else:
+                self._claims.pop(card_id, None)
+        if not affected:
+            return
+        for plug_id in affected:
             kinds = {card_claims.get(plug_id) for card_claims in self._claims.values()} - {None}
             conf = self._conf.setdefault(plug_id, _default_conf())
-            conf["locked"] = bool(kinds)
+            conf["locked"] = bool(kinds & {"locked", "guard"})
             conf["guard"] = "guard" in kinds
+            if not kinds:
+                self._async_release(plug_id, conf)
         self._async_save()
         self._async_update_guard()
         self._async_notify()
+
+    @callback
+    def _async_release(self, plug_id: str, conf: dict[str, Any]) -> None:
+        """The last card dropped a plug: stop sharing it and stop its timers.
+
+        The timer is switched off but kept, so adding the plug again brings it back.
+        """
+        conf["visible"] = False
+        self._async_cancel_countdown(plug_id)
+        conf["schedule"] = {**conf["schedule"], "enabled": False}
+        if self._pending.pop(plug_id, None) is not None:
+            self._async_update_watch()
 
     @callback
     def async_set_schedule(self, plug_id: str, schedule: Any) -> None:

@@ -1,7 +1,7 @@
 """Constants for Plug Manager."""
 
 DOMAIN = "plug_manager"
-VERSION = "1.2"
+VERSION = "1.2.1"
 
 STORAGE_KEY = "plug_manager.plugs"
 STORAGE_VERSION = 1

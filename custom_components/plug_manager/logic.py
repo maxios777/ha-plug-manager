@@ -483,3 +483,53 @@ def next_action(
         if best is not None:
             return {"at": best[0].isoformat(timespec="minutes"), "action": best[1]}
     return None
+
+
+def find_cards(node: object, card_type: str = "custom:plug-manager-card") -> list[dict]:
+    """Return every Plug Manager card in a dashboard config, also inside stacks and sections."""
+    if isinstance(node, list):
+        return [card for item in node for card in find_cards(item, card_type)]
+    if not isinstance(node, dict):
+        return []
+    if node.get("type") == card_type:
+        return [node]
+    return [card for item in node.values() for card in find_cards(item, card_type)]
+
+
+def card_claims(card: dict, plugs: list[dict]) -> dict[str, str]:
+    """Return {plug id: "shown" | "locked" | "guard"} for one card, the same way the card does it."""
+
+    def strings(key: str) -> list[str]:
+        value = card.get(key)
+        return [item for item in value if isinstance(item, str)] if isinstance(value, list) else []
+
+    guard = set(strings("guard_entities"))
+    locked = set(strings("locked_entities"))
+    picked = set(strings("entities")) | locked | guard
+    areas = strings("areas")
+    if isinstance(card.get("area"), str):
+        areas.append(card["area"])
+    areas = {area.strip().lower() for area in areas if area}
+    claims: dict[str, str] = {}
+    for plug in plugs:
+        entity_id = plug["entity_id"]
+        in_area = not plug["hidden"] and (
+            (plug["area_id"] or "").lower() in areas or (plug["area"] or "").strip().lower() in areas
+        )
+        if entity_id in guard:
+            claims[plug["id"]] = "guard"
+        elif entity_id in locked:
+            claims[plug["id"]] = "locked"
+        elif entity_id in picked or (areas and in_area):
+            claims[plug["id"]] = "shown"
+    return claims
+
+
+def merge_claims(first: dict[str, str], second: dict[str, str]) -> dict[str, str]:
+    """Combine the claims of two cards; the stronger one wins."""
+    rank = {"shown": 0, "locked": 1, "guard": 2}
+    merged = dict(first)
+    for plug_id, kind in second.items():
+        if plug_id not in merged or rank[kind] > rank[merged[plug_id]]:
+            merged[plug_id] = kind
+    return merged

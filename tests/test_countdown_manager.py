@@ -139,6 +139,49 @@ class CountdownFlowTest(unittest.TestCase):
         self.manager._async_schedule_countdown("a")
         self.assertEqual(self.switched, [("switch.a", False)])
 
+    def test_plug_is_released_only_by_the_last_card(self):
+        self.manager._async_update_guard = lambda: None
+        self.manager._async_notify = lambda: None
+        self.manager.async_set_claims("one", {"a": "guard"})
+        self.manager.async_set_claims("two", {"a": "shown"})
+        self.manager.async_set_countdown("a", 10, True)
+        conf = self.manager._conf["a"]
+        conf["visible"] = True
+        conf["schedule"] = {**conf["schedule"], "enabled": True}
+        self.manager.async_set_claims("one", {})
+        self.assertFalse(conf["locked"])
+        self.assertTrue(conf["schedule"]["enabled"])
+        self.assertIsNotNone(conf["countdown"]["end"])
+        self.manager.async_set_claims("two", {})
+        self.assertFalse(conf["visible"])
+        self.assertFalse(conf["schedule"]["enabled"])
+        self.assertIsNone(conf["countdown"]["end"])
+
+    def test_dashboards_decide_and_moving_a_plug_keeps_it(self):
+        self.manager._async_update_guard = lambda: None
+        self.manager._async_notify = lambda: None
+        self.manager.async_set_claims("one", {"a": "guard"})
+        conf = self.manager._conf["a"]
+        conf["schedule"] = {**conf["schedule"], "enabled": True}
+        self.manager._async_replace_claims({"one": {}, "two": {"a": "shown"}})
+        self.assertTrue(conf["schedule"]["enabled"])
+        self.assertFalse(conf["guard"])
+        self.manager._async_replace_claims({"two": {}})
+        self.assertFalse(conf["schedule"]["enabled"])
+
+    def test_cards_are_read_from_a_dashboard(self):
+        logic = self.module.logic
+        config = {"views": [{"sections": [{"cards": [{"type": "vertical-stack", "cards": [
+            {"type": "custom:plug-manager-card", "card_id": "x", "areas": ["Kitchen"],
+             "guard_entities": ["switch.a"]}]}]}]}]}
+        plugs = [
+            {"id": "a", "entity_id": "switch.a", "area_id": None, "area": None, "hidden": False},
+            {"id": "b", "entity_id": "switch.b", "area_id": "kitchen", "area": "Kitchen", "hidden": False},
+            {"id": "c", "entity_id": "switch.c", "area_id": "hall", "area": "Hall", "hidden": False},
+        ]
+        (card,) = logic.find_cards(config)
+        self.assertEqual(logic.card_claims(card, plugs), {"a": "guard", "b": "shown"})
+
     def test_invalid_duration(self):
         for bad in (0, 6000, -1):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
