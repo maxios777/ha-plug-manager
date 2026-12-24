@@ -260,7 +260,7 @@ def clean_countdown(raw: Any) -> dict[str, Any]:
 
 def default_schedule() -> dict[str, Any]:
     """Return an empty schedule."""
-    return {"enabled": True, "slots": [], "period": {"enabled": False, "from": None, "to": None}}
+    return {"enabled": False, "slots": [], "period": {"enabled": False, "from": None, "to": None}}
 
 
 def _parse_time(value: str) -> time:
@@ -351,7 +351,7 @@ def validate_schedule(raw: Any) -> dict[str, Any]:
         raise ValueError("a period needs a start and an end date")
 
     return {
-        "enabled": bool(raw.get("enabled", True)),
+        "enabled": bool(slots) and bool(raw.get("enabled", True)),  # no times, nothing to run
         "slots": slots,
         "period": {"enabled": period_enabled, "from": period_from, "to": period_to},
     }
