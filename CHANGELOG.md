@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.2.1] - 2026-12-24
+
+### Changed
+
+- "Protected" is now "Switch-off protection". It can be activated only while the plug is on.
+- Card editor, room: the plug's room from Home Assistant is preselected; "As in Home Assistant" is gone. Another
+  room applies to this card only.
+
+### Fixed
+
+- Removing a plug from its last card lifts lock, protection and sharing, cancels the countdown and switches the
+  timer off (the timer is kept for when the plug is added again).
+- A plug on several cards keeps its timer until the last card drops it.
+- Deleting a card or a whole dashboard releases its plugs: the server reads the saved dashboards. If one of
+  them cannot be read, nothing is removed.
+- Copies of a card with the same `card_id` no longer overwrite each other.
+- The editor preview and dashboard edit mode no longer send unsaved changes to the server.
+
 ## [1.2] - 2026-12-23
 
 ### Added
