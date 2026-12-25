@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3] - 2026-12-25
+
+### Changed
+
+- The card is split into modules in `frontend/modules/` (card, editor, schedule, charts, ui, utils, const). It looks and behaves as before.
+
 ## [1.2.2] - 2026-12-24
 
 ### Changed

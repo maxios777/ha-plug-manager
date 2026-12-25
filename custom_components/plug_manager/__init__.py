@@ -14,10 +14,12 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from . import websocket
-from .const import CARD_FILE, CARD_URL, DATA_FRONTEND, DATA_WEBSOCKET, DOMAIN, LANG_URL, VERSION
+from .const import CARD_FILE, CARD_URL, DATA_FRONTEND, DATA_WEBSOCKET, DOMAIN, LANG_URL, MODULE_URL, VERSION
 from .manager import PlugManager
 
 CARD_PATH = Path(__file__).parent / "frontend" / CARD_FILE
+MODULES_DIR = CARD_PATH.parent / "modules"
+_MODULE_FILE = re.compile(r"^[a-z0-9_]+\.js$")
 LANG_DIR = Path(__file__).parent / "translations"
 _LANG_FILE = re.compile(r"^[a-z]{2,8}\.json$")
 
@@ -38,6 +40,23 @@ class PlugManagerCardView(HomeAssistantView):
     async def get(self, request: web.Request) -> web.FileResponse:
         """Return the card file with revalidation headers."""
         response = web.FileResponse(CARD_PATH)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+class PlugManagerModuleView(HomeAssistantView):
+    """Serve the card's modules, with the same revalidation as the card file."""
+
+    url = MODULE_URL
+    name = "plug_manager:module"
+    requires_auth = False
+
+    async def get(self, request: web.Request, filename: str) -> web.FileResponse:
+        """Return one module of the card."""
+        path = MODULES_DIR / filename
+        if not _MODULE_FILE.match(filename) or not path.is_file():
+            raise web.HTTPNotFound()
+        response = web.FileResponse(path)
         response.headers["Cache-Control"] = "no-cache"
         return response
 
@@ -97,6 +116,7 @@ def _register_frontend(hass: HomeAssistant) -> None:
     if hass.data.get(DATA_FRONTEND):
         return
     hass.http.register_view(PlugManagerCardView())
+    hass.http.register_view(PlugManagerModuleView())
     hass.http.register_view(PlugManagerLangView())
     add_extra_js_url(hass, f"{CARD_URL}?v={VERSION}")
     hass.data[DATA_FRONTEND] = True

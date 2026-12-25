@@ -1,7 +1,7 @@
 """Constants for Plug Manager."""
 
 DOMAIN = "plug_manager"
-VERSION = "1.2.2"
+VERSION = "1.3"
 
 STORAGE_KEY = "plug_manager.plugs"
 STORAGE_VERSION = 1
@@ -9,6 +9,8 @@ STORAGE_VERSION = 1
 CARD_FILE = "plug-manager-card.js"
 # Under /api/ so Home Assistant's service worker always fetches it from the network.
 CARD_URL = f"/api/plug_manager/{CARD_FILE}"
+# The card imports "./modules/<name>.js", relative to its own address.
+MODULE_URL = "/api/plug_manager/modules/{filename}"
 # Card texts, one JSON file per language (the "common" section of translations/<code>.json).
 LANG_URL = "/api/plug_manager/lang/{filename}"
 LANG_URL_BASE = "/api/plug_manager/lang/"

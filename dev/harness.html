@@ -48,8 +48,9 @@
   <div class="frame" style="margin-top:24px"><span>Desktop · 1150 px</span><div style="width:1150px"><plug-manager-card id="c3"></plug-manager-card></div></div>
 </div>
 
-<script src="../custom_components/plug_manager/frontend/plug-manager-card.js"></script>
-<script>
+<script type="module" src="../custom_components/plug_manager/frontend/plug-manager-card.js"></script>
+<!-- A module too, so it runs after the card. Modules need a web server, not file://. -->
+<script type="module">
 (() => {
   const params = new URLSearchParams(location.search);
   const shot = params.get("shot") === "1";
