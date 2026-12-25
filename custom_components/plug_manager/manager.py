@@ -36,7 +36,15 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import logic
-from .const import GUARD_DELAY, STORAGE_KEY, STORAGE_VERSION, VERSION
+from .const import (
+    GUARD_CHECK_DELAY,
+    GUARD_MAX_RESTORES,
+    GUARD_RETRY_DELAYS,
+    GUARD_WINDOW,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+    VERSION,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,20 +53,21 @@ AVAILABLE_STATES = ("on", "off")
 LAST_SEEN_INTERVAL = timedelta(minutes=5)
 
 GUARD_TEXT_EN = "“{name}” was switched off although it is protected. Plug Manager switched it back on."
+GUARD_FAILED_EN = "“{name}” is protected but is switched off and could not be kept on. Please check it."
 TRANSLATIONS_DIR = Path(__file__).parent / "translations"
 
 
-def _load_guard_text(language: str) -> str:
+def _load_guard_text(language: str, key: str = "guard_notice") -> str:
     """Read the notification text of one language from translations/<language>.json."""
     for code in (language, "en"):
         try:
             with (TRANSLATIONS_DIR / f"{code}.json").open(encoding="utf-8") as file:
-                text = json.load(file).get("common", {}).get("guard_notice")
+                text = json.load(file).get("common", {}).get(key)
         except (OSError, ValueError):
             continue
         if isinstance(text, str) and text:
             return text
-    return GUARD_TEXT_EN
+    return GUARD_FAILED_EN if key == "guard_failed" else GUARD_TEXT_EN
 
 
 def _default_conf() -> dict[str, Any]:
@@ -67,6 +76,7 @@ def _default_conf() -> dict[str, Any]:
         "visible": False,
         "locked": False,
         "guard": False,
+        "guard_seq": 0,  # number of the last protection change taken from a card
         "schedule": logic.default_schedule(),
         "countdown": logic.default_countdown(),
     }
@@ -114,6 +124,9 @@ class PlugManager:
         self._last_seen: datetime | None = None
         self._last_seen_saved: datetime | None = None
         self._watch_unsub: CALLBACK_TYPE | None = None
+        self._restoring: set[str] = set()
+        self._restores: dict[str, deque[float]] = defaultdict(deque)
+        self._stopped = False
         self._sun_cache: dict[tuple[Any, ...], time | None] = {}
         # Running countdown timers: {plug_id: unsubscribe of the end-of-countdown callback}.
         self._countdown_unsubs: dict[str, CALLBACK_TYPE] = {}
@@ -133,7 +146,8 @@ class PlugManager:
         for card_id, claims in (data.get("claims") or {}).items():
             if isinstance(claims, dict):
                 self._claims[card_id] = {
-                    plug_id: kind
+                    # Protection belongs to the plug now; old "guard" claims were locks too.
+                    plug_id: "locked" if kind == "guard" else kind
                     for plug_id, kind in claims.items()
                     if kind in ("shown", "locked", "guard")
                 }
@@ -146,6 +160,8 @@ class PlugManager:
                 _LOGGER.warning("Ignoring invalid stored schedule for %s", plug_id)
                 conf["schedule"] = logic.default_schedule()
             self._conf[plug_id] = conf
+            if conf["guard"]:
+                self._async_stop_timers(plug_id, conf)
 
     @callback
     def async_start(self) -> None:
@@ -176,6 +192,7 @@ class PlugManager:
 
     async def async_stop(self) -> None:
         """Stop everything and write pending changes."""
+        self._stopped = True
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
@@ -214,6 +231,9 @@ class PlugManager:
         self._async_save()
         self._async_update_watch()
         self._async_apply_pending()
+        for plug_id, conf in self._conf.items():
+            if conf["guard"]:
+                self._async_protect_if_off(plug_id)
         self._async_dashboards_changed()
 
     def _data_to_save(self) -> dict[str, Any]:
@@ -330,6 +350,12 @@ class PlugManager:
             for plug_id in claims:
                 conf = self._conf.setdefault(plug_id, _default_conf())
                 conf["known"] = conf["visible"] = True
+        for card in cards:
+            claims = found[str(card.get("card_id") or "_no_id")]
+            ids = {plug["entity_id"]: plug["id"] for plug in plugs if plug["id"] in claims}
+            for entity_id, (on, seq) in logic.guard_changes(card).items():
+                if entity_id in ids:
+                    self.async_apply_guard(ids[entity_id], on, seq)
         self._async_save()
         self._async_update_guard()
         self._async_notify()
@@ -456,6 +482,7 @@ class PlugManager:
             "hidden": entry.hidden_by is not None,
             "locked": conf["locked"],
             "guard": conf["guard"],
+            "guard_seq": conf["guard_seq"],
             "related": item["related"],
             "restore_options": restore_options,
             "schedule": conf["schedule"],
@@ -534,12 +561,16 @@ class PlugManager:
         conf["known"] = True if "known" not in changes else conf["known"]
         if not conf["locked"]:
             conf["guard"] = False
+        if conf["guard"]:
+            self._async_stop_timers(plug_id, conf)
         self._async_save()
         self._async_update_guard()
         self._async_notify()
 
     @callback
-    def async_set_claims(self, card_id: str, claims: dict[str, str]) -> None:
+    def async_set_claims(
+        self, card_id: str, claims: dict[str, str], guard: dict[str, tuple[bool, int]] | None = None
+    ) -> None:
         """Remember which plugs a card shows, locks or protects (admins only, checked by the caller).
 
         A plug stays locked/protected as long as at least one card asks for it. Once the last
@@ -550,6 +581,41 @@ class PlugManager:
             self._async_dashboards_changed()
             return
         self._async_replace_claims({card_id: claims})
+        for plug_id, (on, seq) in (guard or {}).items():
+            if plug_id in claims:
+                self.async_apply_guard(plug_id, on, seq)
+
+    @callback
+    def async_apply_guard(self, plug_id: str, on: bool, seq: int) -> None:
+        """Protection belongs to the plug, so the newest change made on any card wins."""
+        conf = self._conf.setdefault(plug_id, _default_conf())
+        if seq <= conf["guard_seq"]:
+            return
+        conf["guard_seq"] = seq
+        conf["guard"] = on
+        self._async_update_lock(plug_id, conf)
+        if on:
+            self._async_stop_timers(plug_id, conf)
+        self._async_save()
+        self._async_update_guard()
+        self._async_notify()
+        if on:
+            self._async_protect_if_off(plug_id)
+
+    @callback
+    def _async_update_lock(self, plug_id: str, conf: dict[str, Any]) -> None:
+        """A plug is locked while it is protected or at least one card locks it."""
+        conf["locked"] = conf["guard"] or any(
+            claims.get(plug_id) == "locked" for claims in self._claims.values()
+        )
+
+    @callback
+    def _async_stop_timers(self, plug_id: str, conf: dict[str, Any]) -> None:
+        """Switch the timer off (it is kept) and cancel the countdown."""
+        self._async_cancel_countdown(plug_id)
+        conf["schedule"] = {**conf["schedule"], "enabled": False}
+        if self._pending.pop(plug_id, None) is not None:
+            self._async_update_watch()
 
     @callback
     def _async_replace_claims(self, updates: dict[str, dict[str, str]]) -> None:
@@ -576,10 +642,10 @@ class PlugManager:
         for plug_id in affected:
             kinds = {card_claims.get(plug_id) for card_claims in self._claims.values()} - {None}
             conf = self._conf.setdefault(plug_id, _default_conf())
-            conf["locked"] = bool(kinds & {"locked", "guard"})
-            conf["guard"] = "guard" in kinds
             if not kinds:
+                conf["guard"] = False
                 self._async_release(plug_id, conf)
+            self._async_update_lock(plug_id, conf)
         self._async_save()
         self._async_update_guard()
         self._async_notify()
@@ -591,16 +657,15 @@ class PlugManager:
         The timer is switched off but kept, so adding the plug again brings it back.
         """
         conf["visible"] = False
-        self._async_cancel_countdown(plug_id)
-        conf["schedule"] = {**conf["schedule"], "enabled": False}
-        if self._pending.pop(plug_id, None) is not None:
-            self._async_update_watch()
+        self._async_stop_timers(plug_id, conf)
 
     @callback
     def async_set_schedule(self, plug_id: str, schedule: Any) -> None:
         """Store a new schedule. Raises ValueError for invalid input."""
         validated = logic.validate_schedule(schedule)
         conf = self._conf.setdefault(plug_id, _default_conf())
+        if conf["guard"]:
+            validated["enabled"] = False
         conf["schedule"] = validated
         # A new timer replaces whatever was still waiting to be caught up.
         if self._pending.pop(plug_id, None) is not None:
@@ -622,6 +687,8 @@ class PlugManager:
         conf = self._conf.setdefault(plug_id, _default_conf())
         countdown = conf["countdown"]
         if enabled:
+            if conf["guard"]:
+                raise HomeAssistantError("plug_protected")
             state = self.hass.states.get(entry.entity_id)
             if state is None or state.state not in AVAILABLE_STATES:
                 raise HomeAssistantError("plug_unavailable")
@@ -929,23 +996,70 @@ class PlugManager:
     def _async_guard_event(self, event: Event) -> None:
         old = event.data.get("old_state")
         new = event.data.get("new_state")
-        if old is None or new is None or old.state != "on" or new.state != "off":
+        # Also after "unavailable": a plug may come back switched off after a power cut.
+        if new is None or new.state != "off" or (old is not None and old.state == "off"):
             return
-        if new.context.id in self._own_contexts:
+        self._async_protect(new.entity_id, new.name)
+
+    @callback
+    def _async_protect_if_off(self, plug_id: str) -> None:
+        entry = er.async_get(self.hass).async_get(plug_id)
+        if entry is None or entry.disabled_by is not None:
             return
-        self.hass.async_create_task(self._async_restore(new.entity_id, new.name))
+        state = self.hass.states.get(entry.entity_id)
+        if state is not None and state.state == "off":
+            self._async_protect(entry.entity_id, state.name)
+
+    @callback
+    def _async_protect(self, entity_id: str, name: str) -> None:
+        if entity_id in self._restoring:
+            return
+        self._restoring.add(entity_id)
+        self.hass.async_create_background_task(
+            self._async_restore(entity_id, name), f"plug_manager_protect_{entity_id}"
+        )
+
+    @callback
+    def _is_guarded(self, entity_id: str) -> bool:
+        ent_reg = er.async_get(self.hass)
+        return not self._stopped and any(
+            conf["guard"] and (entry := ent_reg.async_get(plug_id)) and entry.entity_id == entity_id
+            for plug_id, conf in self._conf.items()
+        )
 
     async def _async_restore(self, entity_id: str, name: str) -> None:
-        await asyncio.sleep(GUARD_DELAY)
-        state = self.hass.states.get(entity_id)
-        if state is None or state.state != "off":
-            return
-        _LOGGER.warning("Protected plug %s was switched off, switching it back on", entity_id)
-        context = Context()
-        self._own_contexts.append(context.id)
-        await self._async_call_switch(entity_id, True, context)
+        """Switch a protected plug on again, trying several times."""
+        try:
+            now = dt_util.utcnow().timestamp()
+            recent = self._restores[entity_id]
+            while recent and now - recent[0] > GUARD_WINDOW:
+                recent.popleft()
+            if len(recent) >= GUARD_MAX_RESTORES:
+                await self._async_guard_notice(entity_id, name, "guard_failed")
+                return
+            for delay in GUARD_RETRY_DELAYS:
+                await asyncio.sleep(delay)
+                state = self.hass.states.get(entity_id)
+                # Unreachable: the state listener takes over when the plug is back.
+                if not self._is_guarded(entity_id) or state is None or state.state != "off":
+                    return
+                _LOGGER.warning("Protected plug %s was switched off, switching it back on", entity_id)
+                context = Context()
+                self._own_contexts.append(context.id)
+                await self._async_call_switch(entity_id, True, context)
+                await asyncio.sleep(GUARD_CHECK_DELAY)
+                state = self.hass.states.get(entity_id)
+                if state is not None and state.state == "on":
+                    recent.append(now)
+                    await self._async_guard_notice(entity_id, name, "guard_notice")
+                    return
+            await self._async_guard_notice(entity_id, name, "guard_failed")
+        finally:
+            self._restoring.discard(entity_id)
+
+    async def _async_guard_notice(self, entity_id: str, name: str, key: str) -> None:
         language = re.sub(r"[^a-z]", "", (self.hass.config.language or "en").split("-")[0].lower()) or "en"
-        text = await self.hass.async_add_executor_job(_load_guard_text, language)
+        text = await self.hass.async_add_executor_job(_load_guard_text, language, key)
         await self.hass.services.async_call(
             "persistent_notification",
             "create",
