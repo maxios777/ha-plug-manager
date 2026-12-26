@@ -207,7 +207,7 @@ export class ChartMethods {
     const cost30 = source ? this._costOf(plug, "30d") : null;
     if (source && cost30) {
       const hint = source.source === "entity" ? (cost30.exact ? "cost_entity" : "cost_estimate") : `cost_${source.source}`;
-      priceHint = `<p class="muted small">${esc(this._t(hint))}</p>`;
+      priceHint = this._config.hide_help ? "" : `<p class="muted small">${esc(this._t(hint))}</p>`;
     }
     return `<div class="sec" data-key="values"><div class="sec-head">${ICON.bolt}<h3>${esc(this._t("values"))}</h3></div><div class="tiles">${tiles}</div>${charts}${priceHint}</div>`;
   }

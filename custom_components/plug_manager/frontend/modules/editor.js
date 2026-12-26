@@ -40,7 +40,11 @@ export const EDITOR_STYLES = `
   .titlerow #top { flex: 0 0 70%; min-width: 0; }
   .titlerow .toggle { flex: 1; min-width: 0; flex-direction: column; justify-content: center; gap: 4px; text-align: center; font-size: 12px; }
   .toggle { display: flex; align-items: center; gap: 10px; color: var(--primary-text-color); cursor: pointer; }
-  .toggle.below { margin-top: 12px; min-height: 40px; }
+  .list[hidden] { display: none; }
+  .addrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 1px solid var(--divider-color, #d0d0d0); border-radius: 20px; background: transparent; color: var(--secondary-text-color); font: inherit; cursor: pointer; --mdc-icon-size: 20px; }
+  .chip[hidden] { display: none; }
+  .chip[aria-pressed="true"] { border-color: transparent; background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent); color: var(--primary-color, #03a9f4); }
   .chk b { display: block; font-weight: 500; color: var(--primary-text-color); }
   .chk small { display: block; margin-top: 2px; color: var(--secondary-text-color); font-size: 12.5px; line-height: 1.4; }
   .field { display: grid; gap: 4px; }
@@ -49,7 +53,7 @@ export const EDITOR_STYLES = `
   .inline { display: flex; gap: 8px; }
   input[type=text], select { width: 100%; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid var(--divider-color, #b0b0b0); border-radius: 8px; background: var(--card-background-color, #fff); color: var(--primary-text-color); font: inherit; }
   .btn { flex: none; min-height: 40px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); font: inherit; cursor: pointer; }
-  .addbtn { display: inline-flex; align-items: center; gap: 8px; margin-top: 12px; padding: 10px 18px; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent); color: var(--primary-color, #03a9f4); font: inherit; font-weight: 500; cursor: pointer; }
+  .addbtn { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border: 0; border-radius: 20px; background: color-mix(in srgb, var(--primary-color, #03a9f4) 18%, transparent); color: var(--primary-color, #03a9f4); font: inherit; font-weight: 500; cursor: pointer; }
   .addbtn[aria-expanded="true"] { background: color-mix(in srgb, var(--error-color, #db4437) 18%, transparent); color: var(--error-color, #db4437); }
   .addbtn[aria-expanded="true"] svg { transform: rotate(45deg); }
   .addbtn svg { width: 24px; height: 24px; fill: currentColor; }
@@ -129,8 +133,10 @@ export class PlugManagerCardEditor extends HTMLElement {
         <div class="label">${esc(label)}</div>
         <div class="list" id="${id}list"></div>
         <div class="pick" id="${id}pick" hidden></div>
-        <button type="button" class="addbtn" data-add="${id}" aria-expanded="false">${EDITOR_ICON.add}<span>${esc(button)}</span></button>
-        ${id === "plugs" ? `<label class="toggle below"><ha-switch data-opt="hidden"></ha-switch><span>${esc(this._t("ed_hidden"))}</span></label>` : ""}
+        <div class="addrow">
+          <button type="button" class="addbtn" data-add="${id}" aria-expanded="false">${EDITOR_ICON.add}<span>${esc(button)}</span></button>
+          ${id === "plugs" ? `<button type="button" class="chip" data-hidden aria-pressed="false" hidden><ha-icon icon="mdi:eye-off-outline"></ha-icon><span>${esc(this._t("ed_hidden"))}</span></button>` : ""}
+        </div>
         <p class="help">${esc(help)}</p>
       </section>`;
     this.shadowRoot.innerHTML = `<style>${EDITOR_STYLES}</style><div class="root">
@@ -194,14 +200,18 @@ export class PlugManagerCardEditor extends HTMLElement {
     return [{ value: "default", label: "\u00a0" }, ...installed.sort().map((name) => ({ value: name, label: name }))];
   }
 
+  _hasPrice() {
+    return Number(this._config.price) > 0;
+  }
+
   _restSignatureNow() {
-    return JSON.stringify([this._themeOptions().map((o) => o.value), Array.isArray(this._config.accent_color)]);
+    return JSON.stringify([this._themeOptions().map((o) => o.value), Array.isArray(this._config.accent_color), this._hasPrice()]);
   }
 
   _restSchema() {
     const schema = [
       { name: "price", selector: { number: { min: 0, step: 0.001, mode: "box" } } },
-      { name: "currency", selector: { text: {} } },
+      ...(this._hasPrice() ? [{ name: "currency", selector: { text: {} } }] : []),
       {
         name: "expand_style",
         selector: {
@@ -228,6 +238,12 @@ export class PlugManagerCardEditor extends HTMLElement {
       const host = this.shadowRoot.getElementById(`${id}pick`);
       host.hidden = this._adding !== id;
       const open = this._adding === id;
+      // The list to choose from takes the place of the chosen ones.
+      this.shadowRoot.getElementById(`${id}list`).hidden = open;
+      if (id === "plugs") {
+        this.shadowRoot.querySelector("[data-hidden]").hidden = !open;
+        if (!open) this._setShowHidden(false);
+      }
       const button = this.shadowRoot.querySelector(`[data-add="${id}"]`);
       button.querySelector("span").textContent = this._t(open ? "ed_cancel" : id === "plugs" ? "ed_add" : "ed_add_area");
       host.textContent = "";
@@ -239,6 +255,13 @@ export class PlugManagerCardEditor extends HTMLElement {
     host.innerHTML = `<input type="search" data-search placeholder="${label}" aria-label="${label}"><div class="options"></div>`;
     this._renderPicker();
     host.scrollIntoView({ block: "nearest" });
+  }
+
+  _setShowHidden(on) {
+    this._showHidden = on;
+    const chip = this.shadowRoot.querySelector("[data-hidden]");
+    chip.setAttribute("aria-pressed", String(on));
+    chip.querySelector("ha-icon").setAttribute("icon", on ? "mdi:eye-outline" : "mdi:eye-off-outline");
   }
 
   _pickerItems() {
@@ -324,7 +347,6 @@ export class PlugManagerCardEditor extends HTMLElement {
     const c = this._config;
     this._formTop.data = { title: c.title ?? this._t("title") };
     this.shadowRoot.querySelector('[data-opt="count"]').checked = c.show_count !== false;
-    this.shadowRoot.querySelector('[data-opt="hidden"]').checked = this._showHidden;
     const signature = this._restSignatureNow();
     if (signature !== this._restSignature) {
       this._restSignature = signature;
@@ -559,6 +581,11 @@ export class PlugManagerCardEditor extends HTMLElement {
   }
 
   _onClick(ev) {
+    if (ev.target.closest("[data-hidden]")) {
+      this._setShowHidden(!this._showHidden);
+      this._renderPicker();
+      return;
+    }
     const add = ev.target.closest("[data-add]");
     if (add) {
       this._showPicker(add.dataset.add);
@@ -601,11 +628,6 @@ export class PlugManagerCardEditor extends HTMLElement {
       const config = Object.assign({}, this._config, { show_count: el.checked });
       if (el.checked) delete config.show_count;
       this._emit(config);
-      return;
-    }
-    if (el.dataset && el.dataset.opt === "hidden") {
-      this._showHidden = el.checked;
-      this._renderPicker();
       return;
     }
     const id = el.dataset && el.dataset.eid;

@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.3.2] - 2026-12-26
+
+### Changed
+
+- Card editor: the list to choose from takes the place of the chosen plugs or rooms.
+- Card editor: "show hidden" is a button next to "Cancel", only while adding a plug.
+- Card editor: the currency field appears once a price is entered.
+- "Hide help texts" also hides the note under the values that says which price the cost uses.
+
 ## [1.3.1] - 2026-12-26
 
 ### Changed
