@@ -128,6 +128,15 @@ export const STYLES = `
   .tfield { display: flex; flex-direction: column; align-items: center; gap: 2px; }
   .tnum { width: 76px; padding: 0; text-align: center; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .tnum:disabled { opacity: 0.6; }
+  .tcolon { width: 8px; justify-content: center; }
+  /* As wide as hours, colon and minutes together, so the middle button sits under the colon. */
+  .timer-quick { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .timer-add { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; width: 180px; }
+  .tbtn { height: 34px; min-width: 0; border: 0; border-radius: 9px; padding: 0; font: inherit; font-size: 0.90rem; font-weight: 600;
+    background: var(--pm-accent); color: var(--pm-on-accent); cursor: pointer; }
+  /* 40px in the 56px width of the switch above: the same centre. */
+  .timer-quick .icon-btn { width: 40px; height: 34px; border-radius: 9px; margin-right: 8px; }
+  .tbtn:disabled, .timer-quick .icon-btn:disabled { opacity: .4; cursor: default; }
   .tcolon { height: 44px; display: flex; align-items: center; font-size: 1.5rem; font-weight: 700; }
   .slots { display: flex; flex-direction: column; gap: 8px; }
   .slots.dim { opacity: 0.55; }

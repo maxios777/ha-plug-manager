@@ -27,9 +27,36 @@ export class ScheduleMethods {
       `<label class="tfield"><input class="input tnum" type="text" inputmode="numeric" maxlength="2" value="${esc(val)}" data-action="timer-${name}" data-id="${id}" data-max="${max}" aria-label="${esc(this._t(unit))}" ${active ? "disabled" : ""}><span class="muted small">${esc(this._t(unit))}</span></label>`;
     return `<div class="sec" data-key="timer">
       <div class="sec-head">${this._secTitle("timer", ICON.timer, this._t("timer"))}${this._switchHtml(active, "timer-toggle", plug.id, this._t("timer_active"))}</div>
-      ${open ? `<div class="timer-row">${field("h", value.h, 99, "timer_hours")}<span class="tcolon" aria-hidden="true">:</span>${field("m", value.m, 59, "timer_minutes")}</div>` : ""}
+      ${open ? `<div class="timer-row">${field("h", value.h, 99, "timer_hours")}<span class="tcolon" aria-hidden="true">:</span>${field("m", value.m, 59, "timer_minutes")}</div>${this._timerQuickHtml(id, active)}` : ""}
       ${open || active ? this._timerStatusHtml(plug, countdown) : ""}
     </div>`;
+  }
+
+  // Buttons that add to the typed time, and one that sets it back to zero.
+  _timerQuickHtml(id, active) {
+    const off = active ? "disabled" : "";
+    const unit = this._t("timer_minutes");
+    const add = [60, 30, 5]
+      .map((n) => `<button class="tbtn" data-action="timer-add" data-id="${id}" data-value="${n}" aria-label="+${n} ${esc(unit)}" ${off}>+${n}</button>`)
+      .join("");
+    return `<div class="timer-quick"><div class="timer-add">${add}</div><button class="icon-btn" data-action="timer-clear" data-id="${id}" aria-label="${esc(this._t("timer_clear"))}" title="${esc(this._t("timer_clear"))}" ${off}>${ICON.trash}</button></div>`;
+  }
+
+  // Put a duration (in minutes) into the hour and minute fields.
+  _setTimer(id, total) {
+    const plug = this._plug(id);
+    if (!plug || (plug.countdown && plug.countdown.end)) return;
+    const minutes = Math.min(total, 99 * 60 + 59);
+    const pad = (n) => String(n).padStart(2, "0");
+    const value = { h: pad(Math.floor(minutes / 60)), m: pad(minutes % 60) };
+    this._timerDraft[id] = value;
+    this._timerMsg[id] = "";
+    // Also a field that still has the focus, which a redraw leaves alone.
+    for (const input of this.shadowRoot.querySelectorAll("input[data-action^='timer-']")) {
+      if (input.dataset.id === id) input.value = value[input.dataset.action === "timer-h" ? "h" : "m"];
+    }
+    this._scheduleRender();
+    this._rememberTimer(id);
   }
 
   _timerStatusHtml(plug, countdown) {
@@ -87,10 +114,12 @@ export class ScheduleMethods {
     const plug = this._plug(id);
     const minutes = plug ? this._timerMinutes(plug) : 0;
     if (!plug || minutes < 1) return;
+    const draft = this._timerDraft[id];
     try {
       await this._hass.callWS({ type: "plug_manager/countdown", plug_id: id, minutes });
       plug.countdown = Object.assign({}, plug.countdown, { minutes });
-      delete this._timerDraft[id];
+      // A button may have changed the time again while this was being saved.
+      if (this._timerDraft[id] === draft) delete this._timerDraft[id];
     } catch (err) {
       this._timerMsg[id] = translateError(err, (k) => this._t(k));
       this._scheduleRender();

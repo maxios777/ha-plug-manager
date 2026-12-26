@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.3] - 2026-12-26
+
+### Added
+
+- Timer: buttons +60, +30 and +5 minutes add to the typed time, and "Clear" sets it to zero.
+
+### Changed
+
+- README rewritten for the current card, also in Russian and Ukrainian.
+
 ## [1.3.2] - 2026-12-26
 
 ### Changed

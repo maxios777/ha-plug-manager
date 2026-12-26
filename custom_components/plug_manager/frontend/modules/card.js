@@ -558,6 +558,14 @@ export class PlugManagerCard extends HTMLElement {
         }
         break;
       }
+      case "timer-add": {
+        const plug = this._plug(id);
+        if (plug) this._setTimer(id, this._timerMinutes(plug) + Number(el.dataset.value));
+        return;
+      }
+      case "timer-clear":
+        this._setTimer(id, 0);
+        return;
       case "timer-toggle":
         this._toggleTimer(id);
         return;
