@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.1] - 2026-12-26
+
+### Changed
+
+- Links in the README, the integration and the card point to this fork.
+- The list of plugs is remembered until a registry changes, instead of being searched for on every request.
+- Opening a plug on the card scrolls the page to show its details.
+
+### Fixed
+
+- Summer time: switching times in the skipped hour now run right after the clocks jump forward, and
+  times in the repeated hour run only once.
+- A damaged stored countdown can no longer stop the timers.
+
 ## [1.3] - 2026-12-25
 
 ### Changed

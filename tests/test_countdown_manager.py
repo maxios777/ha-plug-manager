@@ -209,5 +209,50 @@ class CountdownFlowTest(unittest.TestCase):
                 self.manager.async_set_countdown("a", bad, True)
 
 
+class LoadCacheAndClockTest(unittest.TestCase):
+    def setUp(self):
+        self.clock = {"now": datetime(2027, 3, 28, 2, 59)}
+        self.module = _load_manager(self.clock)
+        self.manager = self.module.PlugManager(MagicMock())
+
+    def test_damaged_countdown_is_cleaned_on_load(self):
+        async def load():
+            return {"plugs": {"a": {"countdown": None}}}
+
+        self.manager._store.async_load = load
+        coro = self.manager.async_load()
+        with self.assertRaises(StopIteration):
+            coro.send(None)
+        self.assertIsNone(self.manager._conf["a"]["countdown"]["end"])
+
+    def test_scan_is_cached_until_a_registry_changes(self):
+        scans = []
+        entry = types.SimpleNamespace(id="a")
+        self.manager._async_scan = lambda: scans.append(1) or [{"entry": entry}]
+        self.manager._async_update_guard = lambda: None
+        self.manager._async_notify = lambda: None
+        self.manager._async_find("a")
+        self.manager._async_find("a")
+        self.assertEqual(len(scans), 1)
+        self.manager._async_registry_updated(None)
+        self.manager._async_find("a")
+        self.assertEqual(len(scans), 2)
+
+    def test_clock_jumps(self):
+        windows = []
+        self.module.logic.actions_between = lambda schedule, after, upto, sun: windows.append((after, upto)) or []
+        self.manager._conf = {"a": self.module._default_conf()}
+        self.manager._async_save = lambda: None
+        for now in (
+            datetime(2027, 3, 28, 2, 59),
+            datetime(2027, 3, 28, 4, 0),  # clocks jump forward
+            datetime(2027, 10, 31, 3, 59),
+            datetime(2027, 10, 31, 3, 0),  # clocks go back: nothing runs again
+        ):
+            self.manager._async_tick(now)
+        self.assertEqual(windows[1], (datetime(2027, 3, 28, 2, 59), datetime(2027, 3, 28, 4, 0)))
+        self.assertEqual(len(windows), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

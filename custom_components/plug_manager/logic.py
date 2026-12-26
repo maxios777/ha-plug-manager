@@ -443,6 +443,27 @@ def actions_at(
     return sorted(kinds, key=lambda kind: 0 if kind == "off" else 1)
 
 
+def actions_between(
+    schedule: dict[str, Any], after: datetime, upto: datetime, sun: SunResolver | None = None
+) -> list[str]:
+    """Return the actions due after ``after`` and up to ``upto`` (naive local times).
+
+    In time order; at the same minute "off" comes before "on", like ``actions_at``.
+    """
+    if not schedule.get("enabled"):
+        return []
+    events: list[tuple[datetime, int, str]] = []
+    day = after.date()
+    while day <= upto.date():
+        events += [
+            (at, 1 if kind == "on" else 0, kind)
+            for at, kind in _events_on_day(schedule, day, sun)
+            if after < at <= upto
+        ]
+        day += timedelta(days=1)
+    return [kind for _, _, kind in sorted(events)]
+
+
 def missed_action(
     schedule: dict[str, Any], since: datetime, now: datetime, sun: SunResolver | None = None
 ) -> str | None:

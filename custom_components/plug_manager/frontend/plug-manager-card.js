@@ -1,6 +1,6 @@
 /*
  * Plug Manager card for Home Assistant
- * https://github.com/ESDN83/ha-plug-manager  (MIT License)
+ * https://github.com/maxios777/ha-plug-manager  (MIT License)
  *
  * Plain JavaScript, no build step. Needs the "Plug Manager" integration,
  * which serves this file and stores all settings.
@@ -25,7 +25,7 @@ if (!customElements.get(CARD_TAG)) {
       name: "Plug Manager",
       description: text,
       preview: true,
-      documentationURL: "https://github.com/ESDN83/ha-plug-manager",
+      documentationURL: "https://github.com/maxios777/ha-plug-manager",
       getEntitySuggestion,
     });
   };

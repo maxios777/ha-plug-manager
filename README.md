@@ -1,8 +1,10 @@
 <img src="custom_components/plug_manager/brand/icon@2x.png" alt="Plug Manager icon" width="96">
 
+> Fork of [ESDN83/ha-plug-manager](https://github.com/ESDN83/ha-plug-manager), developed independently.
+
 # Plug Manager for Home Assistant
 
-[![Validate](https://github.com/ESDN83/ha-plug-manager/actions/workflows/validate.yml/badge.svg)](https://github.com/ESDN83/ha-plug-manager/actions/workflows/validate.yml)
+[![Validate](https://github.com/maxios777/ha-plug-manager/actions/workflows/validate.yml/badge.svg)](https://github.com/maxios777/ha-plug-manager/actions/workflows/validate.yml)
 [![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/docs/faq/custom_repositories)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -15,14 +17,14 @@ door or the fridge by accident.
 
 **Install:**
 
-[![Open your Home Assistant instance and open Plug Manager in the Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ESDN83&repository=ha-plug-manager&category=integration)
+[![Open your Home Assistant instance and open Plug Manager in the Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=maxios777&repository=ha-plug-manager&category=integration)
 
 The button opens Plug Manager in the Marketplace (Home Assistant 2026.11 or newer) or in HACS on older
 versions. Install it, restart Home Assistant and set up the integration when the Marketplace offers it (or under
 Settings → Devices & services → Add integration → Plug Manager).
 
 > Status: early version. Feedback and issues are welcome. What each version changes:
-> [releases](https://github.com/ESDN83/ha-plug-manager/releases) and [CHANGELOG.md](CHANGELOG.md).
+> [releases](https://github.com/maxios777/ha-plug-manager/releases) and [CHANGELOG.md](CHANGELOG.md).
 
 *Deutsche Kurzbeschreibung weiter unten.*
 
@@ -69,7 +71,7 @@ Sensors and settings of the same device are matched automatically, also on power
 
 ### Marketplace or HACS
 
-1. Use the **Install** button above. Without it, add `https://github.com/ESDN83/ha-plug-manager` as a
+1. Use the **Install** button above. Without it, add `https://github.com/maxios777/ha-plug-manager` as a
    custom repository of the type **Integration** (Marketplace: Settings → Marketplace → ⋮; HACS: ⋮ →
    Custom repositories).
 2. Install **Plug Manager** and restart Home Assistant.

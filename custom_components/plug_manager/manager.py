@@ -69,6 +69,9 @@ def _load_guard_text(language: str, key: str = "guard_notice") -> str:
             return text
     return GUARD_FAILED_EN if key == "guard_failed" else GUARD_TEXT_EN
 
+# The largest clock change that counts as summer / winter time.
+MAX_CLOCK_SHIFT = timedelta(hours=2)
+
 
 def _default_conf() -> dict[str, Any]:
     return {
@@ -127,6 +130,10 @@ class PlugManager:
         self._restoring: set[str] = set()
         self._restores: dict[str, deque[float]] = defaultdict(deque)
         self._stopped = False
+        # All plugs by id; None until scanned and after every registry change.
+        self._scan_cache: dict[str, dict[str, Any]] | None = None
+        # Local wall time of the newest minute the timer has handled.
+        self._last_wall: datetime | None = None
         self._sun_cache: dict[tuple[Any, ...], time | None] = {}
         # Running countdown timers: {plug_id: unsubscribe of the end-of-countdown callback}.
         self._countdown_unsubs: dict[str, CALLBACK_TYPE] = {}
@@ -154,6 +161,7 @@ class PlugManager:
         for plug_id, stored in (data.get("plugs") or {}).items():
             conf = _default_conf()
             conf.update({k: v for k, v in stored.items() if k in conf})
+            conf["countdown"] = logic.clean_countdown(conf["countdown"])
             try:
                 conf["schedule"] = logic.validate_schedule(conf["schedule"])
             except ValueError:
@@ -278,6 +286,7 @@ class PlugManager:
 
     @callback
     def _async_registry_updated(self, _event: Event) -> None:
+        self._scan_cache = None
         self._async_update_guard()
         self._async_notify()
         if self._dashboard_claims is not None:  # a plug may have moved to another room
@@ -326,7 +335,7 @@ class PlugManager:
             self._dashboard_claims = None
             return
         plugs = []
-        for item in self._async_scan():
+        for item in self._async_plugs().values():
             entry, device = item["entry"], item["device"]
             area_id = entry.area_id or (device.area_id if device else None)
             area = ar.async_get(self.hass).async_get_area(area_id) if area_id else None
@@ -436,10 +445,14 @@ class PlugManager:
 
     @callback
     def _async_find(self, plug_id: str) -> dict[str, Any] | None:
-        for item in self._async_scan():
-            if item["entry"].id == plug_id:
-                return item
-        return None
+        return self._async_plugs().get(plug_id)
+
+    @callback
+    def _async_plugs(self) -> dict[str, dict[str, Any]]:
+        """Return all plugs by id, scanning only after a registry change."""
+        if self._scan_cache is None:
+            self._scan_cache = {item["entry"].id: item for item in self._async_scan()}
+        return self._scan_cache
 
     def _display_name(self, entry: er.RegistryEntry, device: dr.DeviceEntry | None) -> str:
         if entry.name:
@@ -497,7 +510,7 @@ class PlugManager:
     def async_list(self, is_admin: bool) -> dict[str, Any]:
         """Return the plugs for the card. Users without admin rights only get shared plugs."""
         now = dt_util.now().replace(tzinfo=None)
-        plugs = [self._describe(item, now) for item in self._async_scan()]
+        plugs = [self._describe(item, now) for item in self._async_plugs().values()]
         if not is_admin:
             plugs = [plug for plug in plugs if plug["known"] and plug["visible"]]
         plugs.sort(key=lambda plug: plug["name"].casefold())
@@ -862,8 +875,15 @@ class PlugManager:
     @callback
     def _async_tick(self, now: datetime) -> None:
         local = dt_util.as_local(now)
-        hhmm = local.strftime("%H:%M")
-        today = local.date()
+        wall = local.replace(tzinfo=None, second=0, microsecond=0)
+        previous = self._last_wall
+        # Clocks went back (end of summer time): these minutes were handled already.
+        repeated = previous is not None and timedelta() < previous - wall <= MAX_CLOCK_SHIFT
+        if not repeated:
+            self._last_wall = wall
+        # After a jump forward the skipped minutes are included, otherwise it is just this one.
+        if previous is None or not timedelta() < wall - previous <= MAX_CLOCK_SHIFT:
+            previous = wall - timedelta(minutes=1)
         ent_reg = er.async_get(self.hass)
         fired = False
         pending_changed = False
@@ -872,7 +892,7 @@ class PlugManager:
             if countdown["end"] and not countdown["due"] and datetime.fromisoformat(countdown["end"]) <= now:
                 self._async_countdown_due(plug_id)  # safety net, the exact callback normally fires first
         for plug_id, conf in self._conf.items():
-            actions = logic.actions_at(conf["schedule"], today, hhmm, self._sun)
+            actions = [] if repeated else logic.actions_between(conf["schedule"], previous, wall, self._sun)
             if not actions:
                 continue
             entry = ent_reg.async_get(plug_id)

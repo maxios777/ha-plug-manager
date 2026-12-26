@@ -2,14 +2,14 @@
   "domain": "plug_manager",
   "name": "Plug Manager",
   "after_dependencies": ["lovelace"],
-  "codeowners": ["@ESDN83"],
+  "codeowners": ["@maxios777"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "websocket_api"],
-  "documentation": "https://github.com/ESDN83/ha-plug-manager",
+  "documentation": "https://github.com/maxios777/ha-plug-manager",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/ESDN83/ha-plug-manager/issues",
+  "issue_tracker": "https://github.com/maxios777/ha-plug-manager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.3"
+  "version": "1.3.1"
 }

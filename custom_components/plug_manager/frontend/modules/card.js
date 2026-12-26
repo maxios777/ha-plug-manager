@@ -321,6 +321,18 @@ export class PlugManagerCard extends HTMLElement {
     return [platform, device, plug.place].filter(Boolean).join(" · ");
   }
 
+  // Scroll the page just far enough to show the opened plug; a tall one starts at the top.
+  _reveal(id) {
+    const scroll = () => {
+      if (this._ui.expanded !== id) return;
+      const el = [...this._root.querySelectorAll("[data-key]")].find((node) => node.dataset.key === `plug-${id}`);
+      el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    };
+    // Once the details are drawn, and again when late content has made them taller.
+    setTimeout(scroll, 50);
+    setTimeout(scroll, 450);
+  }
+
   // ---------------- rendering ----------------
 
   _scheduleRender() {
@@ -530,7 +542,10 @@ export class PlugManagerCard extends HTMLElement {
       case "expand":
         this._ui.expanded = this._ui.expanded === id ? null : id;
         this._ui.editing = null;
-        if (this._ui.expanded) this._loadCost(id, "30d");
+        if (this._ui.expanded) {
+          this._loadCost(id, "30d");
+          this._reveal(id);
+        }
         break;
       case "switch":
         this._switch(id);

@@ -52,7 +52,7 @@ export const STYLES = `
     .plugs { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
     .plug.expanded { grid-column: 1 / -1; }
   }
-  .plug { border: 1px solid var(--pm-border); border-radius: var(--pm-radius); background: var(--pm-card); min-width: 0; }
+  .plug { border: 1px solid var(--pm-border); border-radius: var(--pm-radius); background: var(--pm-card); min-width: 0; scroll-margin: calc(var(--header-height, 56px) + 8px) 0 8px; }
   .plug-head { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 10px; }
   .plug-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0;
     border: 0; background: none; text-align: left; }
